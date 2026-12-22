@@ -23,7 +23,8 @@ const {
   gpuGuardStep,
   gpuLimitMB,
   gpuProcessMB,
-  parseFootprintMB
+  parseFootprintMB,
+  watchGpu
 } = await import('../../src/main/gpu-guard')
 
 // The dev-script guard must read the same number the app's guard does, or a bounded run and a
@@ -221,4 +222,29 @@ describe('the dev-script guard thresholds', () => {
     expect(scriptGuard.breachOf({ ...flat, pressure: 2 }, 10, limits)).toMatch(/pressure/)
     expect(scriptGuard.breachOf(flat, 999, limits)).toMatch(/elapsed/)
   })
+})
+
+it('goes on watching once the page it stopped has been reloaded', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    let crashed = false
+    const crash = vi.fn(() => (crashed = true))
+    const contents = { isDestroyed: () => false, isCrashed: () => crashed, send: vi.fn(), once: vi.fn(), forcefullyCrashRenderer: crash }
+    // No reading is under a limit of −1, so every poll of a live page is over it.
+    const guard = watchGpu(contents as unknown as Parameters<typeof watchGpu>[0], -1)
+    const run = (): Promise<unknown> => vi.advanceTimersByTimeAsync(GPU_GRACE_MS + 3 * GPU_POLL_MS)
+    if (process.platform !== 'darwin') {
+      await run()
+      await run()
+      expect(crash).toHaveBeenCalledTimes(1)
+      crashed = false
+      await run()
+      expect(crash).toHaveBeenCalledTimes(2)
+    }
+    guard.stop()
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
 })

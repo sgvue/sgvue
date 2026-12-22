@@ -121,6 +121,8 @@ export interface Storey {
   name: string
   /** `IfcBuildingStorey.Elevation` as authored, converted to metres. What the ladder shows. */
   elev: number
+  /** 2026-12-22 — the file states no `Elevation`: `elev` only orders the storey and is never printed. */
+  noElevation?: true
   /**
    * The storey's own `IfcLocalPlacement` translation in world coordinates, metres, Z-up —
    * where its floor geometry actually is. Absent when the file gives the storey no placement.
@@ -541,6 +543,8 @@ export interface ModelIndexMeta {
   /** The seven design attributes plus every pset/qto key in this model. */
   propKeys: readonly string[]
   counts: ModelCounts
+  /** 2026-12-22 — the file stops before its `END-ISO-10303-21;`: part of the model is missing. */
+  cutOff?: true
 }
 
 /** The full index: the metadata above plus every element. */

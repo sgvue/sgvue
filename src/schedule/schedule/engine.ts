@@ -259,10 +259,16 @@ export function runSchedule(
 
   // ---- sort ----
   const levels = def.sort.slice(0, MAX_SORT_LEVELS);
+  const labelOf = (r: number, l: SortLevel): string => formatCell(resolveField(store, r, l.field, computedOf(r)));
   if (levels.length) {
     const keys = new Map<number, (Cell | undefined)[][]>();
     for (const r of rows) keys.set(r, levels.map((l) => sortKeys(store, r, l, computedOf(r))));
+    const ranks = groupRanks(rows, levels, keys, labelOf);
     rows.sort((a, b) => {
+      for (const rank of ranks) {
+        const c = rank.get(a)! - rank.get(b)!;
+        if (c !== 0) return c;
+      }
       const ka = keys.get(a)!, kb = keys.get(b)!;
       for (let i = 0; i < levels.length; i++) {
         for (let j = 0; j < ka[i].length; j++) {
@@ -366,12 +372,12 @@ export function runSchedule(
 
   // ---- control-break walk ----
   const out: RenderRow[] = [];
-  const active = levels.filter((l) => l.header || (l.footer && l.footer !== 'none') || l.blankLine);
+  const active = levels.filter(breaks);
   let truncated = false;
   let emittedData = 0;
 
   const labelAt = (line: DataRow, level: SortLevel) =>
-    formatCell(resolveField(store, line.rows[0], level.field, computedOf(line.rows[0]))) || '(none)';
+    labelOf(line.rows[0], level) || '(none)';
 
   const keyAt = (line: DataRow, i: number) => labelAt(line, levels[i]);
 
@@ -469,6 +475,38 @@ export function runSchedule(
     conditionalHits,
     numeric: Object.keys(numeric).length ? numeric : undefined,
   };
+}
+
+/** Whether a sort level starts groups of its own. */
+const breaks = (l: SortLevel): boolean => Boolean(l.header || (l.footer && l.footer !== 'none') || l.blankLine);
+
+/**
+ * 2026-12-22 — groups break where a level's LABEL changes, while rows sort on the value behind
+ * it: 24.999 and 25.001 both read 25, and two storeys can share a name, so one group came out in
+ * pieces. For every level down to the last that makes groups, each row's place in the order of
+ * the labels, a label standing where its first value does.
+ */
+function groupRanks(
+  rows: number[], levels: SortLevel[], keys: Map<number, (Cell | undefined)[][]>,
+  labelOf: (r: number, l: SortLevel) => string,
+): Map<number, number>[] {
+  return levels.slice(0, levels.findLastIndex(breaks) + 1).map((level, i) => {
+    const compare = (a: number, b: number): number => {
+      const ka = keys.get(a)![i], kb = keys.get(b)![i];
+      for (let j = 0; j < ka.length; j++) {
+        const c = compareCells(ka[j], kb[j], level.dir);
+        if (c !== 0) return c;
+      }
+      return a - b;
+    };
+    const place = new Map<string, number>();
+    const labels = new Map(rows.map((r) => [r, labelOf(r, level)]));
+    for (const r of rows.slice().sort(compare)) {
+      const label = labels.get(r)!;
+      if (!place.has(label)) place.set(label, place.size);
+    }
+    return new Map(rows.map((r) => [r, place.get(labels.get(r)!)!]));
+  });
 }
 
 /** How many data lines share this line's key at `level` — shown in group headers. */

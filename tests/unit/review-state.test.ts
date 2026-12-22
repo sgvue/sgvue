@@ -11,9 +11,11 @@ import {
 } from '../../src/renderer/model/federation-store'
 import { applySession, probeFiles } from '../../src/renderer/model/session'
 import { SQL_TIMEOUT_MS, SqlBridge } from '../../src/renderer/model/sql-bridge'
-import { disposeUploads, dropFiles } from '../../src/renderer/model/upload-pipeline'
+import { disposeUploads, dropFiles, openPaths } from '../../src/renderer/model/upload-pipeline'
 import { setViewer, useShell } from '../../src/renderer/state/shell'
 import { attr } from '../../src/shared/attr'
+import { fmtV } from '../../src/shared/fmt'
+import { rebasePatch, type PatchBase } from '../../src/shared/undo'
 import { decodeState, encodeState, type SessionPayload } from '../../src/shared/session-codec'
 import { disposeFederation, memoryStorage, resetShell, stubViewer } from './stub-viewer'
 
@@ -126,6 +128,97 @@ describe('a batch with a bad file', () => {
     await vi.advanceTimersByTimeAsync(120_000)
     expect(useShell.getState().loaded).toEqual(['ARC'])
   })
+})
+
+describe('a batch that joined, but not as asked', () => {
+  const picked = (...keys: string[]): object => ({
+    files: keys.map((k) => ({ path: '/' + k, name: k + '.ifc', size: 1 })),
+    refused: []
+  })
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetShell()
+    vi.stubGlobal('window', {
+      sgvue: {
+        admitPaths: async (paths: string[]) => picked(...paths.map((p) => p.slice(1))),
+        fileUrl: async () => ({ url: 'x' }),
+        addRecent: async () => [],
+        confirmReplace: async () => true
+      }
+    })
+    vi.stubGlobal('fetch', async () => ({ ok: true, blob: async () => new Blob(['x']) }))
+    federation.attach(viewerStub())
+  })
+  afterEach(() => {
+    disposeUploads()
+    federation.resetUnshown()
+    federation.attach(null)
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const rows = (): string[] => useShell.getState().uploads.filter((u) => u.error).map((u) => u.stage)
+
+  it('a link to a changed file leaves what was open, and says why', async () => {
+    vi.spyOn(federation, 'prepare').mockImplementation(async (f) => item(f.key!))
+    await openPaths(['/ARC'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    const link = { files: [{ key: 'STR', path: '/STR', name: 'STR.ifc', sha256: 'older', slot: 1 }] }
+    await openPaths(['/STR'], link as unknown as SessionPayload)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(useShell.getState().booted).toBe(true)
+    expect(useShell.getState().loaded).toEqual(['ARC'])
+    expect(rows()).toEqual([expect.stringContaining('STR.ifc has changed since')])
+  })
+
+  it('a file cut short opens, with a row that says so', async () => {
+    vi.spyOn(federation, 'prepare').mockImplementation(async (f) => {
+      const one = item(f.key!)
+      return { ...one, index: { ...one.index, cutOff: true } }
+    })
+    await openPaths(['/ARC'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(useShell.getState().loaded).toEqual(['ARC'])
+    expect(rows()).toEqual(['the file ends early — parts of the model may be missing'])
+  })
+})
+
+describe('a held request applied later', () => {
+  const step = (id: string, on = true): { id: string; on: boolean } => ({ id, on })
+  const base: PatchBase = { hidden: { 1: true }, storeyVis: { L1: false }, modelVis: {}, stack: [step('a'), step('b')] }
+
+  it('keeps what the user hid and showed since', () => {
+    const now = { ...base, hidden: { 9: true } }
+    expect(rebasePatch({ hidden: { 1: true, 2: true } }, base, now)).toEqual({ hidden: { 9: true, 2: true } })
+    // An isolate clears the storey switches it found; one turned off since stays off.
+    const storeys = { ...base, storeyVis: { L1: false, L2: false } }
+    expect(rebasePatch({ storeyVis: {} }, base, storeys)).toEqual({ storeyVis: { L2: false } })
+  })
+
+  it('keeps filter steps added since, and applies the ones it changed, removed and added', () => {
+    const now = { ...base, stack: [...base.stack, step('user')] }
+    const patch = { stack: [step('b', false), step('new')] }
+    expect(rebasePatch(patch, base, now).stack).toEqual([step('b', false), step('user'), step('new')])
+  })
+
+  it('is what Apply runs', () => {
+    resetShell()
+    useShell.setState({ hidden: { 9: true } })
+    const pending = { label: 'hide 1', patch: { hidden: { 2: true } }, base: { ...base, hidden: {} } }
+    useShell.setState({ chatMsgs: [{ id: 'm', role: 'assistant', text: '', pending }] as never })
+    const s = useShell.getState()
+    s.applyPending(0)
+    expect(useShell.getState().hidden).toEqual({ 9: true, 2: true })
+  })
+
+  it('is the patch itself when nothing changed', () => {
+    const patch = { hidden: { 2: true }, stack: [step('new')] }
+    expect(rebasePatch(patch, base, base)).toEqual(patch)
+  })
+})
+
+it('a small value is not printed as nothing', () => {
+  expect([0.0004, -0.00012345, 0, 0.38, 0.1234567, 0.0125].map(fmtV)).toEqual(['0.0004', '-0.000123', '0', '0.38', '0.123', '0.0125'])
 })
 
 it('a build queued behind a query that times out is sent to the new worker', async () => {

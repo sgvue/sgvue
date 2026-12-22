@@ -127,6 +127,8 @@ export interface ViewerCallbacks {
   spot?: (list: SpotRecord[]) => void
   /** L187. A grid bubble was clicked, by its axis tag. */
   gridClick?: (name: string) => void
+  /** 2026-12-22 — the graphics driver took the context away: nothing more can be drawn. */
+  lost?: () => void
 }
 
 /** `viewer-core.js` L486. */
@@ -256,8 +258,9 @@ export interface ModelMeta {
      * `IfcBuildingStorey.Elevation` as authored, metres — what the sidebar ladder shows and
      * what the 3D level tag prints. It is **not** `elev`: the tag is a readout, and printing
      * a scene height makes it disagree with the ladder by the federation offset.
+     * `null` when the file states none.
      */
-    authored: number
+    authored: number | null
   }[]
   /**
    * The model-local `expressId`s of its **site** elements (`shared/site.ts`, 2026-09-24). They
@@ -523,7 +526,7 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
    */
   const gridsByModel = new Map<string, GridSegment[]>()
   /** `elev` is the scene height the ring is drawn at; `authored` is what the tag prints. */
-  type StoreyLine = { name: string; elev: number; authored: number }
+  type StoreyLine = { name: string; elev: number; authored: number | null }
   const storeysByModel = new Map<string, StoreyLine[]>()
   let grids: GridSegment[] = []
   let storeys: StoreyLine[] = []
@@ -535,7 +538,11 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
     for (const list of inKeyOrder(gridsByModel)) for (const x of list) if (!g.has(x.name)) g.set(x.name, x)
     grids = [...g.values()]
     const s = new Map<string, StoreyLine>()
-    for (const list of inKeyOrder(storeysByModel)) for (const x of list) if (!s.has(x.name)) s.set(x.name, x)
+    // As the STOREYS list: the first file that states the level's elevation, or the first one.
+    for (const x of inKeyOrder(storeysByModel).flat()) {
+      const kept = s.get(x.name)
+      if (!kept || (kept.authored === null && x.authored !== null)) s.set(x.name, x)
+    }
     storeys = [...s.values()].sort((a, b) => a.elev - b.elev)
   }
 
@@ -1316,9 +1323,12 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
   }
   armDpr()
 
-  /** A restored context has a blank canvas and stale GPU state; draw again. */
-  const onContextRestored = (): void => invalidate()
-  canvas.addEventListener('webglcontextrestored', onContextRestored)
+  // three draws nothing more once its context is lost, restored or not, so the app is told.
+  const deviceLost = renderer.onDeviceLost.bind(renderer)
+  renderer.onDeviceLost = (info) => {
+    deviceLost(info)
+    if (running) options.on?.lost?.()
+  }
 
   /**
    * The view cube keeps its own hover tint on its own canvas (`cube.ts` L673–679) and is drawn
@@ -1881,7 +1891,6 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
       if (raf) cancelAnimationFrame(raf)
       raf = 0
       document.removeEventListener('visibilitychange', onVisibility)
-      canvas.removeEventListener('webglcontextrestored', onContextRestored)
       options.cubeCanvas?.removeEventListener('pointermove', onCubePointer)
       options.cubeCanvas?.removeEventListener('pointerleave', onCubePointer)
       dprQuery?.removeEventListener('change', onDpr)

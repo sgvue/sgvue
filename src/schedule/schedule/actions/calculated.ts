@@ -4,7 +4,7 @@ import type { UnitKind } from '../../ifc/types';
 import { calcNameClash, calcNameProblem, calcNames, nameKey, type Binding, type CalcNames } from '../calcNames';
 import { alignForCalc } from '../columns';
 import { renameReference } from '../formula';
-import { fieldKey, type Calculated, type ScheduleDef } from '../def';
+import { fieldKey, type Calculated, type FieldRef, type ScheduleDef } from '../def';
 import { edit, newId } from './edit';
 
 export const addCalculated = (def: ScheduleDef, kind: 'formula' | 'percentage') => edit(def, (d) => {
@@ -37,10 +37,16 @@ export function carryRename(d: ScheduleDef, names: CalcNames, target: Binding, f
   }
 }
 
-/** Also removes every column showing it — a column on a deleted calculation renders blank. */
+/**
+ * Also removes every column, filter and sort level on it (the last two since 2026-12-22): a
+ * deleted calculation is blank, so its filter would go on dropping rows with nothing to show why.
+ */
 export const removeCalculated = (def: ScheduleDef, id: string) => edit(def, (d) => {
   d.calculated = (d.calculated ?? []).filter((c) => c.id !== id);
-  d.columns = d.columns.filter((c) => !(c.field.kind === 'formula' && c.field.id === id));
+  const kept = (x: { field: FieldRef }) => !(x.field.kind === 'formula' && x.field.id === id);
+  d.columns = d.columns.filter(kept);
+  d.filters = d.filters.filter(kept);
+  d.sort = d.sort.filter(kept);
 });
 
 /**

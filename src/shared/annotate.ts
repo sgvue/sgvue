@@ -517,8 +517,8 @@ export const LEVEL_TAG_DX = -30
  * The name is the file's own text, so it is escaped (`esc`, 2026-11-07): a storey called
  * `<img src=x onerror=…>` is printed, never parsed. A name without `& < > " '` is unchanged.
  */
-export const levelTagHtml = (name: string, authoredElevation: number, unit: DisplayUnit = 'mm'): string =>
-  `<b style="font-weight:500;color:var(--ink)">${esc(name)}</b>&nbsp; ${formatElevation(authoredElevation, unit)}`
+export const levelTagHtml = (name: string, authoredElevation: number | null, unit: DisplayUnit = 'mm'): string =>
+  `<b style="font-weight:500;color:var(--ink)">${esc(name)}</b>&nbsp; ${authoredElevation === null ? DASH : formatElevation(authoredElevation, unit)}`
 
 /* ────────────────────────────── laser meter ────────────────────────────── */
 

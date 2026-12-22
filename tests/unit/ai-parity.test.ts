@@ -616,10 +616,8 @@ describe('set_models — the eye beside each model', () => {
     expect(historyDepth()).toEqual({ undo: 0, redo: 0 })
     expect(turn.acted).toBe(false)
     // …and the pending entry is the patch — exactly `modelVis`, nothing else.
-    expect(turn.pending).toEqual({
-      label: 'show 1 of 4 models — leaves 8 of 412 visible',
-      patch: { modelVis: { ARC: false, STR: false, SIT: false, MEP: true } }
-    })
+    expect(turn.pending?.label).toBe('show 1 of 4 models — leaves 8 of 412 visible')
+    expect(turn.pending?.patch).toEqual({ modelVis: { ARC: false, STR: false, SIT: false, MEP: true } })
     // Apply hands it to `up()`: the same view three clicks on the other eyes leave.
     st().up(turn.pending!.patch!)
     const byPatch = visibleIds()

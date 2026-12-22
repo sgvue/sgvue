@@ -200,7 +200,8 @@ export function watchGpu(contents: WebContents, limitMB: number = GPU_LIMIT_MB):
   }
 
   const timer = setInterval(() => {
-    if (stopped || busy || contents.isDestroyed()) return
+    // A crashed page has nothing left to stop; once the user reloads it, it is watched again.
+    if (stopped || busy || contents.isDestroyed() || contents.isCrashed()) return
     busy = true
     void read()
       .then(({ gpuMB, pressure }) => {
@@ -217,8 +218,7 @@ export function watchGpu(contents: WebContents, limitMB: number = GPU_LIMIT_MB):
             break
           case 'crash':
             console.error(`[gpu-guard] still ${gpuMB} MB after the grace period — crashing the renderer`)
-            stopped = true
-            clearInterval(timer)
+            warnedAt = null
             contents.forcefullyCrashRenderer()
             break
           // `wait`: still over, inside the grace period. `none`: back under, and the step has

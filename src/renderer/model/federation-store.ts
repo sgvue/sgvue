@@ -92,7 +92,7 @@ export const metaOf = (index: ModelIndex, offset: FederationOffset): ModelMeta =
     elev: s.placement ? s.placement[2] : s.elev,
     // The authored `Elevation`, untouched by the offset: the ladder's number,
     // and the one the 3D level tag prints beside the ring.
-    authored: s.elev
+    authored: s.noElevation ? null : s.elev
   })),
   // 2026-09-24: the site's elements, which the viewer leaves out of the box it frames.
   site: index.elements.filter(isSiteLike).map((e) => e.expressId)

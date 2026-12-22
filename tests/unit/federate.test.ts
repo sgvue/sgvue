@@ -204,6 +204,12 @@ describe('federate — storey union', () => {
   })
 
   it('sorts the ladder by elevation, as the design does', () => {
+    // 2026-12-22 — the file that states a level's elevation speaks for it, whatever the order.
+    const blank = { ...storey('L1', 0, 'GUID-L1'), noElevation: true as const }
+    const pair = [index('A', { storeys: [blank] }), index('B', { storeys: [storey('L1', 3.5, 'GUID-L1')] })]
+    expect(federate(pair).storeys).toEqual([expect.objectContaining({ elev: 3.5 })])
+    expect(federate(pair).storeys[0].noElevation).toBeUndefined()
+
     const a = index('A', { storeys: [storey('Roof', 10), storey('B1', -3), storey('L1', 0)] })
     expect(federate([a]).storeys.map((s) => s.name)).toEqual(['B1', 'L1', 'Roof'])
   })

@@ -115,6 +115,7 @@ read it before changing anything visible.** One line per entry here, in its orde
 - 2026-11-24 — a calculated column Vee made carries a dot on its heading; the column menu names who made it and shows the formula
 - 2026-11-24 — a formula may use another calculated column by its name; calculated names are unique; a rename rewrites the formulas that use it
 - 2026-11-24 — itemise off can combine by sort value: one row per sort value, `<varies>` where the elements differ, the Rows chip's Combine control
+- 2026-12-22 — messages for a cut-off file, a lost graphics context, a crashed page and a stale link; `—` for an unstated storey elevation; small values keep three digits
 
 ### No visible additions
 

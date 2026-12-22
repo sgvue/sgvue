@@ -456,6 +456,9 @@ function joinIfSettled(): void {
   })
 }
 
+/** 2026-12-22 — what the designed error row says of a file that opened but is not whole. */
+const CUT_OFF = 'the file ends early — parts of the model may be missing'
+
 /**
  * One batch, however many files it took — so the camera is framed once (`boot`, `:1096`).
  * The ticked rows it came from are dropped when the batch is revealed, not before.
@@ -491,6 +494,7 @@ async function join(hold: Promise<unknown>): Promise<void> {
   // Whether a model was on screen before this batch — not after it: a boot commits before the
   // checks below, so reading `booted` in the catch would take a failed boot for one after boot.
   const wasBooted = shell.booted
+  const wasOpen = new Set(shell.loaded)
   try {
     const shown = await fed.addBatch(items, hold).finally(() => {
       // Joined (or refused): the keys are the federation's now, not an upload's.
@@ -500,6 +504,7 @@ async function join(hold: Promise<unknown>): Promise<void> {
     // Replaced by a newer pick on the landing page: nothing of this load is shown.
     if (!shown) return
     const after = useShell.getState()
+    for (const { index } of items) if (index.cutOff) addError(names[index.modelKey] ?? index.fileName, CUT_OFF)
     // `:1107` — the design's own check, in the design's own words.
     if (!after.federation.elements.length) throw new Error('the model contains no geometry')
     if (session) {
@@ -508,9 +513,16 @@ async function join(hold: Promise<unknown>): Promise<void> {
       // the session was saved therefore lands here, and the session cannot be honoured: its
       // hidden ids, its section and its camera describe a building that is no longer this one.
       // The models are unloaded and the landing page says which file changed, which is the
-      // designed surface for it and leaves the drop zone right there.
+      // designed surface for it and leaves the drop zone right there. 2026-12-22 — over models
+      // already open only the link's own go, and the designed error row says why.
       const changed = verifyHashes(session)
-      if (changed) return void discard(changed)
+      if (changed && !wasBooted) return void discard(changed)
+      if (changed) {
+        for (const { index } of items) {
+          if (!wasOpen.has(index.modelKey)) await fed.removeModel(index.modelKey)
+        }
+        return addError('Shared link', changed)
+      }
       // Its ids only where they still name the same elements (`restorableIds` has the rule); a
       // payload from before 2026-10-09 is read against the elements that are really here.
       const live = fed.current.byId

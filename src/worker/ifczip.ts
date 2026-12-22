@@ -12,7 +12,8 @@
  * · **The SHA-256 stays the archive's.** `ModelIndex.sha256` identifies the file on disk,
  *   because that is what a session and a share link name and what `checkFiles` compares.
  */
-import { unzipSync } from 'fflate'
+import { strFromU8, unzipSync } from 'fflate'
+import { crc32 } from 'hash-wasm'
 import { MAX_FILE_BYTES, TOO_LARGE } from '../shared/upload'
 
 /**
@@ -49,7 +50,25 @@ export interface ZippedIfc {
   bytes: Uint8Array
 }
 
-export function ifcFromZip(archive: Uint8Array): ZippedIfc {
+/** The CRC-32 the archive's directory records for entry `name`, or `null` when it is not found. */
+function recordedCrc(archive: Uint8Array, name: string): number | null {
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength)
+  let end = archive.length - 22
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0) return null
+  let at = view.getUint32(end + 16, true)
+  while (at + 46 <= archive.length && view.getUint32(at, true) === 0x02014b50) {
+    const length = view.getUint16(at + 28, true)
+    const bytes = archive.subarray(at + 46, at + 46 + length)
+    // As fflate names an entry: UTF-8 when its flag says so, else Latin-1.
+    const label = strFromU8(bytes, !(view.getUint16(at + 8, true) & 2048))
+    if (label === name) return view.getUint32(at + 16, true)
+    at += 46 + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
+  }
+  return null
+}
+
+export async function ifcFromZip(archive: Uint8Array): Promise<ZippedIfc> {
   // First pass: read the directory only — a filter that answers `false` inflates nothing — so
   // an archive that will be refused (none, several, or one that declares itself larger than
   // the 600 MB any file may be) never costs a byte of decompression.
@@ -78,6 +97,11 @@ export function ifcFromZip(archive: Uint8Array): ZippedIfc {
   // The declared size is the archive's word; the inflated bytes are the fact.
   if (bytes.length > MAX_FILE_BYTES) {
     throw new Error(`the .ifc file in the archive is ${TOO_LARGE}`)
+  }
+  // fflate does not check it, so a damaged archive would open as a damaged model.
+  const crc = recordedCrc(archive, only)
+  if (crc !== null && parseInt(await crc32(bytes), 16) !== crc) {
+    throw new Error('the archive is damaged — copy or download it again')
   }
   return { name: only.split('/').pop() || only, bytes }
 }

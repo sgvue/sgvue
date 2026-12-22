@@ -781,9 +781,10 @@ describe('read-only guard', () => {
     expect([...new Set(calls.map((c) => c.path))]).toEqual(['src/renderer/ai/executors/view.ts'])
     // And the list itself is pinned: widening it is a decision.
     expect([...PENDING_PATCH_KEYS]).toEqual(['hidden', 'storeyVis', 'modelVis', 'stack', 'stepSel', 'ctx'])
-    // The pending row's patch goes to `up()` only through `pendingPatch`, which keeps those keys.
+    // The pending row's patch goes to `up()` only through `pendingPatch`, which keeps those keys
+    // and runs last, after the patch is rebased on what the user did since (2026-12-22).
     const shell = stripComments(FILES.find((f) => f.path === 'src/renderer/state/shell.ts')!.text)
-    expect(shell).toMatch(/else if \(pending\.patch\) get\(\)\.up\(pendingPatch\(pending\.patch\)\)/)
+    expect(shell).toMatch(/else if \(pending\.patch\) get\(\)\.up\(pendingPatch\(rebasePatch\(pending\.patch, pending\.base, get\(\)\)\)\)/)
     expect(shell.match(/pending\.patch/g)).toHaveLength(2)
     // …its own keys only: nothing else it carries, and nothing it inherits.
     const smuggled = Object.assign(Object.create({ hidden: { 1: true } }), {

@@ -168,6 +168,27 @@ function createWindow(): void {
     })
   }
 
+  // 2026-12-22 — a page that crashed leaves a blank window; offer the reload that brings it back.
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit') return
+    console.error(`[sgvue] the window's page ended: ${reason}`)
+    void messageBox(win, {
+      type: 'error',
+      title: 'SGVue',
+      message: 'SGVue ran into a problem and has to reload.',
+      detail: 'Your IFC files are not affected. Changes to the review that were not saved are lost.',
+      buttons: ['Reload', 'Close'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true
+    }).then(({ response }) => {
+      if (win.isDestroyed()) return
+      if (response === 0) win.webContents.reload()
+      // Not `close()`: that asks the page about unsaved changes, and there is no page to answer.
+      else win.destroy()
+    })
+  })
+
   // Watch the GPU helper process; see `gpu-guard.ts` for why this exists at all.
   watchGpu(win.webContents)
 

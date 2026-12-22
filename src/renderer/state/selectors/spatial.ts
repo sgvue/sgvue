@@ -263,6 +263,7 @@ export function spatialTable(input: SpatialInput): SpatialTable | null {
     let t: (typeof m.storeys)[number] | null = null
     for (const s of m.storeys) if (!t || s.elev >= t.elev) t = s
     if (!t) return DASH
+    if (t.noElevation) return `${DASH} (${t.name})`
     // An elevation: what it printed in `mm` and `m`, feet and inches in `ft`.
     return `${units === 'ft' ? formatLength(t.elev, units) : `${group3(t.elev)} m`} (${t.name})`
   }

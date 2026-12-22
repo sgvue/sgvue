@@ -104,6 +104,17 @@ function useShellHost(): {
     const shell = useShell.getState()
     document.documentElement.dataset.theme = shell.theme
 
+    /** Never leave the user on a broken viewer: back to the landing page with the reason. */
+    const stopViewer = (initErr: string): void => {
+      disposed = true
+      void ready.then(() => {
+        fed.attach(null)
+        viewer?.dispose()
+        viewer = null
+      })
+      useShell.setState({ booted: false, ready: false, initErr })
+    }
+
     const ready = (async () => {
       const host = canvas.current
       if (!host) return
@@ -140,7 +151,9 @@ function useShellHost(): {
           cubeView: () => useShell.getState().clearView(),
           measure: (l) => useShell.getState().setMeasures(l),
           spot: (l) => useShell.getState().setSpots(l),
-          gridClick: (name) => useShell.getState().gridClick(name)
+          gridClick: (name) => useShell.getState().gridClick(name),
+          lost: () =>
+            stopViewer('The 3D view stopped — the graphics driver was reset. Reload the window to open a model again.')
         }
       })
       if (disposed) {
@@ -205,18 +218,9 @@ function useShellHost(): {
       console.error(
         `[sgvue] GPU process ${gpuMB} MB exceeded the ${limitMB} MB limit — the viewer has been stopped. Reload the window to continue.`
       )
-      disposed = true
-      void ready.then(() => {
-        fed.attach(null)
-        viewer?.dispose()
-        viewer = null
-      })
-      // Never leave the user on a broken viewer: back to the landing page with the reason.
-      useShell.setState({
-        booted: false,
-        ready: false,
-        initErr: `The 3D renderer was stopped — the graphics process reached ${gpuMB} MB, past the ${limitMB} MB limit. Reload the window to open a model again.`
-      })
+      stopViewer(
+        `The 3D renderer was stopped — the graphics process reached ${gpuMB} MB, past the ${limitMB} MB limit. Reload the window to open a model again.`
+      )
     })
 
     const stopBoot = installBoot()

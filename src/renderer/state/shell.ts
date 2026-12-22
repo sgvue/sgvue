@@ -92,7 +92,7 @@ import {
   type Rule,
   type StepAction
 } from '../../shared/rules'
-import { createUndoHistory, pendingPatch, snapVis, VIS_KEYS } from '../../shared/undo'
+import { createUndoHistory, pendingPatch, rebasePatch, snapVis, VIS_KEYS } from '../../shared/undo'
 import type { FederatedElement, Federation } from '../../shared/federate'
 import { EMPTY_FEDERATION } from '../../shared/federate'
 import { elementColors } from './selectors/filter'
@@ -1993,7 +1993,7 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ chatErr: said })
         restamp()
       })
-    } else if (pending.patch) get().up(pendingPatch(pending.patch))
+    } else if (pending.patch) get().up(pendingPatch(rebasePatch(pending.patch, pending.base, get())))
     stamped = { how: note ? 'cancelled' : SETTLED_BY_VERB[pendingVerb(pending)], at: Date.now(), label: pending.label }
     const settled = stamped
     // A reply already reverted is never offered `revert` again (the design's rule: it stays

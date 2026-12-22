@@ -19,10 +19,10 @@
 //     cap is a no-op; every 10th seed starts at both caps). Nothing disappears unless the action was its removal: column, filter, sort level,
 //     conditional rule and calculated-value counts change only as that action says; a move
 //     is a permutation; hiding a column leaves every other key of it identical.
-//  3. Removing a column or a calculated value never cascades into
-//     filters or sort levels that name it — they stay byte-identical (current behaviour: a
-//     rule resolves its FieldRef straight from the model; a rule on a deleted calculated
-//     value then resolves blank).
+//  3. Removing a column never cascades into filters or sort levels that name it — they stay
+//     byte-identical (a rule resolves its FieldRef straight from the model). Removing a
+//     calculated value takes its own filters and sort levels with it, and no others
+//     (2026-12-22: a rule on a deleted value read blank and went on dropping rows).
 //  4. Save/load via .schedule.json: parse is idempotent after one normalization, and the
 //     reloaded definition shows exactly what the live one does (rows, headings, totals,
 //     counts, number formats, rule hits). A definition with NO columns is rejected by

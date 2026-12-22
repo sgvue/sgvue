@@ -213,7 +213,12 @@ export function applyUi(outcome: ToolOutcome, ctx: ToolContext): void {
     }
   }
   if (ui.table) ctx.turn.table = ui.table
-  if (ui.pending) ctx.turn.pending = ui.pending
+  if (ui.pending) {
+    const { hidden, storeyVis, modelVis, stack } = ctx.state()
+    ctx.turn.pending = ui.pending.patch
+      ? { ...ui.pending, base: { hidden, storeyVis, modelVis, stack } }
+      : ui.pending
+  }
   if (ui.asked) ctx.turn.asked = ui.asked
   // A markup the call placed: what the reply's `revert` takes away again (`state/shell.ts`).
   if (ui.placed) ctx.turn.placed.push(ui.placed)

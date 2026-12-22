@@ -145,7 +145,7 @@ async function parse(modelKey: string, fileName: string, source0: Blob): Promise
       detail: (archive.length / 1048576).toFixed(1) + ' MB archive',
       fraction: 0.5
     })
-    const inner = ifcFromZip(archive)
+    const inner = await ifcFromZip(archive)
     file = new Blob([inner.bytes as BlobPart])
   }
 
@@ -225,7 +225,10 @@ async function parse(modelKey: string, fileName: string, source0: Blob): Promise
   openModels.set(modelKey, { src, modelID })
 
   const { elements, ...meta } = index
-  post({ type: 'meta', modelKey, meta })
+  // Every whole STEP file ends with this line; one cut off in a copy or a download does not.
+  const tail = new TextDecoder('latin1').decode(slice(Math.max(0, file.size - 65536), 65536))
+  const cutOff = !tail.includes('END-ISO-10303-21')
+  post({ type: 'meta', modelKey, meta: cutOff ? { ...meta, cutOff } : meta })
 
   const chunks = Math.max(1, Math.ceil(elements.length / ELEMENT_CHUNK))
   for (let chunk = 0; chunk < chunks; chunk++) {

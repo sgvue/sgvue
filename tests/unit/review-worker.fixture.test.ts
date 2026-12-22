@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SpatialNode } from '../../src/shared/model-index.types'
+import { storeyRows } from '../../src/renderer/state/selectors/storeys'
+import { levelTagHtml } from '../../src/shared/annotate'
 import { streamGeometry } from '../../src/worker/geometry-streamer'
 import { createReadOnlyIfcSource } from '../../src/worker/ifc-source'
 import { buildModelIndex } from '../../src/worker/index-builder'
@@ -79,6 +81,31 @@ describe('index', () => {
       return Math.hypot(g.end[0] - g.start[0], g.end[1] - g.start[1])
     }
     expect(length('A')).toBeCloseTo(length('1'), 6)
+  })
+
+  it('leaves a storey with no Elevation without one, in the order of the placements', () => {
+    const stated = indexOf(TINY).storeys
+    expect(stated.length).toBeGreaterThan(1)
+    expect(stated.some((s) => s.noElevation)).toBe(false)
+    const none = indexOf(TINY.replace(/(IFCBUILDINGSTOREY\(.*),[^,]+\);/g, '$1,$);')).storeys
+    expect(none.map((s) => s.name)).toEqual(stated.map((s) => s.name))
+    expect(none.every((s) => s.noElevation && s.h === undefined)).toBe(true)
+    expect(storeyRows({ storeys: none, elements: [], storeyVis: {}, active: null })[0].elev).toBe('—')
+    expect(levelTagHtml('L1', null)).toContain('—')
+  })
+
+  it('walks the IFC4X3 facilities a bridge is made of', () => {
+    const index = indexOf(
+      plus(
+        "#960=IFCBRIDGE('9000000000000000000006',$,'Bridge',$,$,$,$,$,$,$);",
+        "#961=IFCBRIDGEPART('9000000000000000000007',$,'Deck',$,$,$,$,$,$,.LONGITUDINAL.,$);",
+        `#962=IFCRELAGGREGATES(${REL},#${indexOf(TINY).site!.expressId},(#960));`,
+        "#963=IFCRELAGGREGATES('9000000000000000000008',$,$,$,#960,(#961));"
+      ).replace(/FILE_SCHEMA\(\('[^']+'\)\)/, "FILE_SCHEMA(('IFC4X3_ADD2'))")
+    )
+    const bridge = index.site!.children.find((n) => n.name === 'Bridge')
+    expect(bridge?.type).toBe('IfcBridge')
+    expect(bridge?.children.map((n) => n.name)).toEqual(['Deck'])
   })
 
   it('puts each entity in the tree once when a file aggregates in a circle', () => {

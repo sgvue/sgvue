@@ -1,6 +1,9 @@
 // The defects of the 2026-12-22 review in the schedule engine and its export.
 
 import { describe, expect, it } from 'vitest';
+import { removeCalculated } from '../../../src/schedule/schedule/actions';
+import { runSchedule } from '../../../src/schedule/schedule/engine';
+import { CTX } from './support/simRun';
 import { sheetName } from '../../../src/schedule/export/xlsx';
 import { compareCells } from '../../../src/schedule/schedule/compare';
 import { firingRule } from '../../../src/schedule/schedule/conditional';
@@ -70,4 +73,38 @@ it('a sheet name Excel would refuse is made one it opens', () => {
 it('a property name with a | in it survives the field pickers', () => {
   const field = { kind: 'prop', pset: 'P', prop: 'a|b' } as const;
   expect(fieldFromKey(fieldKey(field))).toEqual(field);
+});
+
+it('deleting a calculated value takes the filters and sort levels on it, and only those', () => {
+  const calc = { kind: 'formula', id: 'calc1' } as const, name = { kind: 'core', key: 'name' } as const;
+  const d = {
+    ...emptySchedule('S'),
+    calculated: [{ id: 'calc1', name: 'C', kind: 'formula' as const, formula: '1' }],
+    columns: [{ field: calc }, { field: name }] as Column[],
+    filters: [{ field: calc, op: '=' as const, value: '1' }, { field: name, op: 'hasValue' as const }],
+    sort: [{ field: calc, dir: 'asc' as const }, { field: name, dir: 'asc' as const }],
+  };
+  const next = removeCalculated(d, 'calc1');
+  for (const list of [next.columns, next.filters, next.sort]) expect(list.map((x) => x.field)).toEqual([name]);
+});
+
+it('a group whose values differ behind one label comes out in one piece, both ways', () => {
+  const { store } = CTX.metric;
+  const row = (store.byEntity.get('IfcDoor') ?? []).slice(0, 4);
+  const width = { kind: 'prop', pset: 'T', prop: 'W' } as const, mark = { kind: 'prop', pset: 'T', prop: 'M' } as const;
+  // 1.0001 m and 1.0002 m both read the same; the second level alternates across them.
+  const cells = [[1.0001, 'a'], [1.0001, 'b'], [1.0002, 'a'], [1.0002, 'b']] as const;
+  expect(row).toHaveLength(4);
+  const own = { ...store, byEntity: new Map([['IfcDoor', row]]), cells: store.cells.slice() };
+  row.forEach((r, i) => {
+    own.cells[r] = { ...own.cells[r], 'T.W': { v: cells[i][0], k: 'length' }, 'T.M': { v: cells[i][1] } };
+  });
+  for (const dir of ['asc', 'desc'] as const) {
+    const res = runSchedule(own, {
+      ...emptySchedule('S'), entity: ['IfcDoor'], columns: [{ field: mark }],
+      sort: [{ field: width, dir, header: true }, { field: mark, dir, header: true }],
+    });
+    const heads = res.rows.filter((x) => x.kind === 'group');
+    expect(heads.map((h) => [h.level, h.count])).toEqual([[0, 4], [1, 2], [1, 2]]);
+  }
 });

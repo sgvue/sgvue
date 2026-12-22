@@ -6,6 +6,7 @@
  */
 import type { FederatedElement } from '../../../shared/federate'
 import type { Storey } from '../../../shared/model-index.types'
+import { DASH } from '../../../shared/fmt'
 import { formatElevation } from '../../../shared/units'
 import type { Units } from '../shell'
 
@@ -58,7 +59,7 @@ export function storeyRows(input: StoreyInput): StoreyRow[] {
       const solo = soloName === st.name
       return {
         name: st.name,
-        elev: formatElevation(st.elev, units),
+        elev: st.noElevation ? DASH : formatElevation(st.elev, units),
         count: counts.get(st.name) ?? 0,
         vis,
         hid: !vis,

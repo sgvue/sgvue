@@ -49,9 +49,13 @@ const wholeMm = (metres: number): number => Math.round(metres * 1000) + 0
 /** Three-decimal text with no minus on a value that rounds to zero. */
 const noMinusZero = (text: string): string => (text === '-0.000' ? '0.000' : text)
 
+/** `thin`, but a small value keeps three significant digits: three decimals would print 0.0004 as 0. */
+const thinValue = (v: number): string =>
+  v === 0 || Math.abs(v) >= 0.1 ? thin(v) : String(Number(v.toPrecision(3)))
+
 /** Property-card value: booleans as True/False, numbers grouped, anything else as-is. */
 export const fmtV = (v: unknown): string =>
-  typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? thin(v) : String(v)
+  typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? thinValue(v) : String(v)
 
 /** Metres → `"2 400 mm"` (plain space). Property-card geometry rows. */
 export const mmv = (metres: number): string => thin(wholeMm(metres)) + ' mm'

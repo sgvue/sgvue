@@ -153,5 +153,12 @@ nsis:
   # it only while it is still exactly ours.
   include: build/installer.nsh
 npmRebuild: false
+# 2026-12-22 — Electron's own switches the app has no use for, off in the shipped executable: it
+# cannot be run as plain Node, NODE_OPTIONS is ignored, and code loads from app.asar alone. The
+# `--inspect` switch stays: `npm run test:packaged` drives the packaged app through it.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  onlyLoadAppFromAsar: true
 # No auto-updater, so no update feed: without this the git remote's owner is written into app-update.yml.
 publish: null

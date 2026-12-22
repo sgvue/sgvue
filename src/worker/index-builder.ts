@@ -273,7 +273,19 @@ export function buildModelIndex(
     'IfcSite',
     'IfcBuilding',
     'IfcBuildingStorey',
-    'IfcSpace'
+    'IfcSpace',
+    // IFC4X3's infrastructure, where a building and its storeys would be.
+    'IfcFacility',
+    'IfcFacilityPart',
+    'IfcFacilityPartCommon',
+    'IfcBridge',
+    'IfcBridgePart',
+    'IfcRoad',
+    'IfcRoadPart',
+    'IfcRailway',
+    'IfcRailwayPart',
+    'IfcMarineFacility',
+    'IfcMarinePart'
   ])
 
   // Each entity once: files that aggregate in a circle would otherwise grow the tree without end.
@@ -351,7 +363,9 @@ export function buildModelIndex(
         expressId: n.expressId,
         guid: n.guid,
         name: n.name || n.longName,
-        elev: n.elevation ?? 0,
+        // No `Elevation` (IFC4X3 deprecates it): the placement still puts the storeys in order.
+        elev: n.elevation ?? placement?.[2] ?? 0,
+        ...(n.elevation === undefined ? { noElevation: true as const } : {}),
         ...(placement ? { placement } : {}),
         ...(n.compositionType ? { compositionType: n.compositionType } : {})
       }
@@ -359,8 +373,11 @@ export function buildModelIndex(
     .sort((a, b) => a.elev - b.elev)
     .map((s, i, all) =>
       // `h` is derived from consecutive elevations — a file never declares a storey height.
-      // The topmost storey has no next elevation, so it has no `h`.
-      i + 1 < all.length ? { ...s, h: all[i + 1].elev - s.elev } : s
+      // The topmost storey has no next elevation, so it has no `h`; nor has one beside a storey
+      // whose elevation the file does not state.
+      i + 1 < all.length && !s.noElevation && !all[i + 1].noElevation
+        ? { ...s, h: all[i + 1].elev - s.elev }
+        : s
     )
 
   /*

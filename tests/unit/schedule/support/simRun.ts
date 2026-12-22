@@ -72,6 +72,8 @@ function expectedCounts(name: ActionName, args: unknown[], d: ScheduleDef) {
     case 'removeColumn': colsOn((c) => c !== d.columns[args[0] as number]); break;
     case 'removeCalculated':
       e.calculated -= (d.calculated ?? []).filter((c) => c.id === args[0]).length;
+      e.filters -= d.filters.filter((f) => f.field.kind === 'formula' && f.field.id === args[0]).length;
+      e.sort -= d.sort.filter((s) => s.field.kind === 'formula' && s.field.id === args[0]).length;
       colsOn((c) => !(c.field.kind === 'formula' && c.field.id === args[0])); break;
     case 'addFilterRule': e.filters = Math.min(e.filters + 1, MAX_FILTERS); break;
     case 'removeFilterRule': e.filters -= 1; break;
@@ -109,8 +111,8 @@ function checkStep(ctx: Ctx, name: ActionName, args: unknown[], d: ScheduleDef, 
   expect(next.filters.length, 'filter rules over the cap').toBeLessThanOrEqual(MAX_FILTERS);
   expect(next.sort.length, 'sort levels over the cap').toBeLessThanOrEqual(MAX_SORT_LEVELS);
   if (name === 'moveColumn') expect([...next.columns].map(j).sort()).toEqual([...d.columns].map(j).sort());
-  if (name === 'removeColumn' || name === 'removeCalculated') {
-    // Removing a field never cascades into the rules that name it (see header).
+  if (name === 'removeColumn') {
+    // Removing a column never cascades into the rules that name it (see header).
     expect(j(next.filters)).toBe(j(d.filters));
     expect(j(next.sort)).toBe(j(d.sort));
   }

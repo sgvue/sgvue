@@ -1494,8 +1494,18 @@ Anything not on this list is a defect.
   as it formats a footer's total (a count is a plain integer). "Colour 3D by this column" goes
   by each element's own value, and a `<varies>` or total cell carries no swatch. Itemise on and
   "Identical rows" look and export as before. Not yet seen in a window.
+- **2026-12-22 — what the app says when something under it fails, and values it used to misstate.**
+  From the codebase review; the owner: *"fixes the rest also"*. **No new element:** each message uses
+  a surface the design or an earlier entry already has. A file with no `END-ISO-10303-21;` opens, and
+  the designed error row says «the file ends early — parts of the model may be missing»; a share link
+  to a changed file, opened over loaded models, gives the same row (`Shared link`) and leaves those
+  models open. A graphics context lost to the driver goes to the landing page's banner, as the GPU
+  guard's stop does. A crashed page is offered a reload in the OS's own message box. A storey whose
+  file states no `Elevation` prints the em dash in STOREYS, on its level tag and in the
+  Spatial-structure card. A property value under 0.1 keeps three significant digits. Deleting a
+  calculated value in the Schedules window also removes the filters and sort levels on it.
 
 The three 2026-09-20 entries above are recorded in full — the arithmetic, the measurements and
 what each cost in parity — in `docs/DECISIONS.md`, and so are 2026-09-21's, 2026-09-24's,
 2026-09-25's (all three), 2026-09-28's, 2026-10-01's, 2026-10-02's, 2026-10-08's, 2026-10-09's,
-2026-11-07's, 2026-11-12's, 2026-11-15's, 2026-11-23's and 2026-11-24's.
+2026-11-07's, 2026-11-12's, 2026-11-15's, 2026-11-23's, 2026-11-24's and 2026-12-22's.

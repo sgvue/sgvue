@@ -186,7 +186,7 @@ export interface AnnotationHost {
   size(): { w: number; h: number }
   grids(): readonly GridSegment[]
   /** `elev` is the scene height the ring is drawn at; `authored` is what the tag prints. */
-  storeys(): readonly { name: string; elev: number; authored: number }[]
+  storeys(): readonly { name: string; elev: number; authored: number | null }[]
   elementBox(id: number): Box3 | null
   /**
    * The element's box in the plan frame and ρ (`Viewer.elementPlanBox`), which the selection

@@ -258,19 +258,19 @@ const fileOf = (meta: ModelIndexMeta): FederationFile => ({
 function unionStoreys(models: readonly FederatedModel[]): Storey[] {
   const out: Storey[] = []
   const byGuid = new Map<string, Storey>()
-  for (const model of byKey(models)) {
-    for (const storey of model.meta.storeys) {
-      if (storey.guid && byGuid.has(storey.guid)) continue
-      const sameLevel = out.some(
-        (kept) =>
-          kept.name === storey.name &&
-          Math.abs(kept.elev - storey.elev) <= STOREY_ELEVATION_TOLERANCE
-      )
-      if (sameLevel) continue
-      const copy: Storey = { ...storey }
-      out.push(copy)
-      if (storey.guid) byGuid.set(storey.guid, copy)
-    }
+  const all = byKey(models).flatMap((model) => model.meta.storeys)
+  // The file that states a level's elevation speaks for it (2026-12-22).
+  for (const storey of [...all.filter((s) => !s.noElevation), ...all.filter((s) => s.noElevation)]) {
+    if (storey.guid && byGuid.has(storey.guid)) continue
+    const sameLevel = out.some(
+      (kept) =>
+        kept.name === storey.name &&
+        Math.abs(kept.elev - storey.elev) <= STOREY_ELEVATION_TOLERANCE
+    )
+    if (sameLevel) continue
+    const copy: Storey = { ...storey }
+    out.push(copy)
+    if (storey.guid) byGuid.set(storey.guid, copy)
   }
   return out.sort((a, b) => a.elev - b.elev)
 }

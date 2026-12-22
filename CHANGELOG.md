@@ -29,6 +29,24 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
   macOS a link opens a window when none is open.
 - **Smaller ones:** Enter while composing Chinese, Japanese or Korean text no longer sends or
   renames; no `-0` in a readout; the 3D view stays sharp when moved to another display.
+- **An IFC that ends early is named.** It still opens, and its row in MODELS says that parts may be
+  missing. A damaged `.ifczip` is refused instead of opening as a damaged model.
+- **A storey with no elevation in the file shows `—`**, not `+0`, and keeps its place in the list by
+  where it stands.
+- **A crash or a graphics-driver reset no longer leaves a blank window:** SGVue says what happened,
+  and a reload brings it back.
+- **Vee's held request keeps what you did since.** Apply used to undo anything you had hidden,
+  shown or filtered after Vee asked.
+- **A share link to a changed file** no longer unloads the models already open.
+- **Small property values are readable:** `0.0004` used to show as `0`.
+- **Schedule groups no longer come out in pieces** when their values differ behind one heading, and
+  deleting a calculated value also removes the filters and sort levels on it.
+- **IFC4X3 bridges, roads, railways and marine facilities** are in the spatial structure Vee reads.
+
+### Security
+
+- Electron 44.13.3, with its Chromium security fixes. The installed app can no longer be started as
+  plain Node, ignores `NODE_OPTIONS`, and loads code from its own archive alone.
 
 ## [1.7.0] - 2026-11-25
 

@@ -23,7 +23,7 @@ import type { SqlQueryResult } from '../../model/sql-bridge'
 import type { RawLine } from '../../../worker/index-builder'
 import type { FederatedElement } from '../../../shared/federate'
 import { matchFn, type Rule } from '../../../shared/rules'
-import type { PendingPatchKey } from '../../../shared/undo'
+import type { PatchBase, PendingPatchKey } from '../../../shared/undo'
 import { turnSnapshot, type TurnPart, type TurnSnapshot } from '../../state/selectors/snapshot'
 import { getViewer, type ShellState } from '../../state/shell'
 import type { Observation } from '../heads-up'
@@ -105,11 +105,11 @@ export type PendingPatch = Partial<Pick<ShellState, PendingPatchKey>>
  *
  * Either a change the scope guard held back — the **patch**, not a label and a patch that have
  * drifted apart: `applyPending` passes it to `up()` (`SGVue.dc.html:1632`, `BUILD_PLAN.md` §6
- * pitfall 21), cut down to the keys a held change may write — or, since 2026-10-02, a gated
- * **action**. Never both.
+ * pitfall 21), cut down to the keys a held change may write and rebased from `base`, the state
+ * it was worked out from — or, since 2026-10-02, a gated **action**. Never both.
  */
 export type ChatPending =
-  | { label: string; patch: PendingPatch; action?: undefined }
+  | { label: string; patch: PendingPatch; base?: PatchBase; action?: undefined }
   | { label: string; action: PendingAction; patch?: undefined }
 
 /**

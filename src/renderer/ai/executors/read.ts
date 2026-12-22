@@ -1026,7 +1026,7 @@ export const get_model_info: Executor = (input, ctx) => {
         storeys: meta.storeys.map((x) => ({
           /** `Elevation` as authored — what the storey ladder shows. */
           name: x.name,
-          elevationMetres: x.elev,
+          elevationMetres: x.noElevation ? null : x.elev,
           /** Where the storey's floor actually is, in the file's world coordinates. */
           placementWorldMetres: x.placement ?? null,
           heightMetres: x.h ?? null,

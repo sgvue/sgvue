@@ -9,26 +9,26 @@ const STEP = 'ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;
 const dec = new TextDecoder()
 
 describe('ifcFromZip', () => {
-  it('finds the single .ifc inside', () => {
-    const out = ifcFromZip(zipSync({ 'model.ifc': strToU8(STEP) }))
+  it('finds the single .ifc inside', async () => {
+    const out = await ifcFromZip(zipSync({ 'model.ifc': strToU8(STEP) }))
     expect(out.name).toBe('model.ifc')
     expect(dec.decode(out.bytes)).toBe(STEP)
   })
 
-  it('finds it inside a folder, and reports the entry’s own name', () => {
-    const out = ifcFromZip(zipSync({ 'export/2026/Tower A.ifc': strToU8(STEP) }))
+  it('finds it inside a folder, and reports the entry’s own name', async () => {
+    const out = await ifcFromZip(zipSync({ 'export/2026/Tower A.ifc': strToU8(STEP) }))
     expect(out.name).toBe('Tower A.ifc')
   })
 
-  it('ignores the archive’s other files', () => {
-    const out = ifcFromZip(
+  it('ignores the archive’s other files', async () => {
+    const out = await ifcFromZip(
       zipSync({ 'readme.txt': strToU8('x'), 'model.ifc': strToU8(STEP), 'thumb.png': strToU8('y') })
     )
     expect(out.name).toBe('model.ifc')
   })
 
-  it('ignores macOS resource forks and dot-files', () => {
-    const out = ifcFromZip(
+  it('ignores macOS resource forks and dot-files', async () => {
+    const out = await ifcFromZip(
       zipSync({
         '__MACOSX/._model.ifc': strToU8('junk'),
         '.hidden.ifc': strToU8('junk'),
@@ -38,16 +38,14 @@ describe('ifcFromZip', () => {
     expect(dec.decode(out.bytes)).toBe(STEP)
   })
 
-  it('refuses an archive with no .ifc, by name', () => {
-    expect(() => ifcFromZip(zipSync({ 'notes.txt': strToU8('x') }))).toThrow(
+  it('refuses an archive with no .ifc, by name', async () => {
+    await expect(ifcFromZip(zipSync({ 'notes.txt': strToU8('x') }))).rejects.toThrow(
       'the archive contains no .ifc file'
     )
   })
 
-  it('refuses an archive with several, rather than picking a building for the user', () => {
-    expect(() =>
-      ifcFromZip(zipSync({ 'a.ifc': strToU8(STEP), 'b.ifc': strToU8(STEP) }))
-    ).toThrow('the archive contains 2 .ifc files')
+  it('refuses an archive with several, rather than picking a building for the user', async () => {
+    await expect(ifcFromZip(zipSync({ 'a.ifc': strToU8(STEP), 'b.ifc': strToU8(STEP) }))).rejects.toThrow('the archive contains 2 .ifc files')
   })
 })
 
@@ -79,32 +77,51 @@ function declare(zip: Uint8Array, size: number): Uint8Array {
 }
 
 describe('ifcFromZip — a refused archive costs no decompression', () => {
-  it('the corruption helper really does break inflation', () => {
-    expect(() => ifcFromZip(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })))).toThrow()
-    expect(() => ifcFromZip(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })))).not.toThrow(
+  it('the corruption helper really does break inflation', async () => {
+    await expect(ifcFromZip(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })))).rejects.toThrow()
+    await expect(ifcFromZip(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })))).rejects.not.toThrow(
       /archive contains/
     )
   })
 
-  it('refuses several .ifc entries by count without inflating any of them', () => {
+  it('refuses several .ifc entries by count without inflating any of them', async () => {
     const three = corrupt(
       zipSync({ 'a.ifc': strToU8(STEP), 'b.ifc': strToU8(STEP), 'c.ifc': strToU8(STEP) })
     )
-    expect(() => ifcFromZip(three)).toThrow(
+    await expect(ifcFromZip(three)).rejects.toThrow(
       'the archive contains 3 .ifc files — unzip it and open the one you want'
     )
   })
 
-  it('refuses an entry that declares more than 600 MB, before inflating it', () => {
+  it('refuses an entry that declares more than 600 MB, before inflating it', async () => {
     const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 700 * 1024 * 1024)
-    expect(() => ifcFromZip(bomb)).toThrow(
+    await expect(ifcFromZip(bomb)).rejects.toThrow(
       'the .ifc file in the archive is larger than 600 MB — consider splitting it into several models'
     )
   })
 
-  it('still opens an entry that declares exactly what it holds', () => {
-    const out = ifcFromZip(zipSync({ 'model.ifc': strToU8(STEP) }))
+  it('still opens an entry that declares exactly what it holds', async () => {
+    const out = await ifcFromZip(zipSync({ 'model.ifc': strToU8(STEP) }))
     expect(out.bytes.length).toBe(STEP.length)
+  })
+})
+
+describe('ifcFromZip — a damaged archive is refused', () => {
+  const stored = zipSync({ 'é/model.ifc': [strToU8(STEP), { level: 0 }] })
+
+  it('by its checksum, when it still unpacks', async () => {
+    const bad = stored.slice()
+    bad[bad.indexOf(0x49, 40) + 3] ^= 1
+    await expect(ifcFromZip(bad)).rejects.toThrow('the archive is damaged')
+  })
+
+  it('and a whole one opens, whatever its name and comment', async () => {
+    const comment = strToU8('exported')
+    const zip = new Uint8Array(stored.length + comment.length)
+    zip.set(stored)
+    zip.set(comment, stored.length)
+    dv(zip).setUint16(stored.length - 2, comment.length, true)
+    expect(dec.decode((await ifcFromZip(zip)).bytes)).toBe(STEP)
   })
 })
 
@@ -144,18 +161,18 @@ describe('isIfczip — the archive is unzipped whichever way it came', () => {
     expect(isIfczip('Podium.IFCZIP', new Uint8Array(0))).toBe(true)
   })
 
-  it('the dialog, a pill or a link: the bytes decide, so the archive’s own answers come back', () => {
+  it('the dialog, a pill or a link: the bytes decide, so the archive’s own answers come back', async () => {
     const one = zipSync({ 'model.ifc': strToU8(STEP) })
     expect(isIfczip('podium', head(one))).toBe(true)
-    expect(dec.decode(ifcFromZip(one).bytes)).toBe(STEP)
+    expect(dec.decode((await ifcFromZip(one)).bytes)).toBe(STEP)
 
     const empty = zipSync({})
     expect(isIfczip('podium', head(empty))).toBe(true)
-    expect(() => ifcFromZip(empty)).toThrow('the archive contains no .ifc file')
+    await expect(ifcFromZip(empty)).rejects.toThrow('the archive contains no .ifc file')
 
     const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 700 * 1024 * 1024)
     expect(isIfczip('podium', head(bomb))).toBe(true)
-    expect(() => ifcFromZip(bomb)).toThrow(
+    await expect(ifcFromZip(bomb)).rejects.toThrow(
       'the .ifc file in the archive is larger than 600 MB — consider splitting it into several models'
     )
   })

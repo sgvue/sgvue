@@ -52,6 +52,50 @@ export function pendingPatch<T extends object>(patch: T): Partial<Pick<T, Extrac
   return out as Partial<Pick<T, Extract<keyof T, PendingPatchKey>>>
 }
 
+/** What a held patch changes, as it stood when the patch was made (`rebasePatch`). */
+export interface PatchBase {
+  hidden: Record<string, boolean>
+  storeyVis: Record<string, boolean>
+  modelVis: Record<string, boolean>
+  stack: readonly { id: string }[]
+}
+
+/**
+ * 2026-12-22 — a held patch is whole objects worked out when it was asked for. Applied later it
+ * put back everything the user had hidden, shown or filtered since. So only what it **changed**
+ * from `base` is applied, over `now`.
+ */
+export function rebasePatch<T extends object>(patch: T, base: PatchBase | undefined, now: PatchBase): T {
+  if (!base) return patch
+  const out = { ...patch } as T & Partial<PatchBase>
+  for (const key of ['hidden', 'storeyVis', 'modelVis'] as const) {
+    const [want, was] = [out[key], base[key]]
+    if (!want || was === now[key]) continue
+    const next = { ...now[key] }
+    for (const k of Object.keys({ ...was, ...want })) {
+      if (want[k] === was[k]) continue
+      if (k in want) next[k] = want[k]
+      else delete next[k]
+    }
+    out[key] = next
+  }
+  const want = out.stack
+  if (want && base.stack !== now.stack) {
+    const wanted = new Map(want.map((x) => [x.id, x]))
+    const was = new Map(base.stack.map((x) => [x.id, x]))
+    out.stack = [
+      ...now.stack
+        .filter((x) => !was.has(x.id) || wanted.has(x.id))
+        .map((x) => {
+          const w = wanted.get(x.id)
+          return w && w !== was.get(x.id) ? w : x
+        }),
+      ...want.filter((x) => !was.has(x.id))
+    ]
+  }
+  return out
+}
+
 /** `SGVue.dc.html:1016`. */
 export const UNDO_CAP = 50
 
