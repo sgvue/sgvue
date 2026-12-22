@@ -111,6 +111,8 @@ function Views(): React.JSX.Element {
                     autoFocus
                     onFocus={(ev) => ev.currentTarget.select()}
                     onKeyDown={(ev) => {
+                      // Enter and Escape during an IME composition are the IME's.
+                      if (ev.nativeEvent.isComposing) return
                       if (ev.key === 'Enter') ev.currentTarget.blur()
                       else if (ev.key === 'Escape') {
                         cancelled.current = true

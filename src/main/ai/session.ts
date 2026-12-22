@@ -60,6 +60,12 @@ function jsonLength(value: unknown): number {
   }
 }
 
+/**
+ * The last model schema each window sent. The renderer sends it only when the models change, so a
+ * session built later (a new key) — or a first turn refused for want of one — must not lose it.
+ */
+const schemas = new WeakMap<WebContents, unknown>()
+
 /** A session whose client is still being built, per window. */
 const building = new Map<number, { key: string; session: Promise<Session> }>()
 
@@ -156,6 +162,8 @@ export function registerAiIpc(): void {
     // the renderer counts the conversation as started again once this call resolves.
     if (turn.fresh) sessions.get(wc.id)?.gateway.forget()
 
+    if (turn.schema && jsonLength(turn.schema) <= AI_JSON_MAX_CHARS) schemas.set(wc, turn.schema)
+
     const key = apiKey() ?? ''
     if (!key) {
       fail(
@@ -189,7 +197,7 @@ export function registerAiIpc(): void {
       userText: turn.userText,
       quote: turn.quote ?? null,
       viewState: turn.viewState,
-      schema: turn.schema ?? undefined,
+      schema: turn.schema ?? schemas.get(wc),
       fresh: turn.fresh === true
     })
   })

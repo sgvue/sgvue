@@ -923,6 +923,8 @@ export const lastDrawCalls = (): number => drawCalls
  */
 const history = createUndoHistory()
 
+/** An unload: its elements leave the undo stacks (`model/federation-store.ts`). */
+export const forgetInHistory = (gone: ReadonlySet<number>): void => history.forget(gone)
 /** For tests: the two stacks are module state, so a fresh store needs a fresh history. */
 export const resetHistory = (): void => history.reset()
 export const historyDepth = (): { undo: number; redo: number } => history.depth()
@@ -1447,6 +1449,8 @@ export const useShell = create<ShellState>((set, get) => ({
   restoreView: (v) => {
     if (!viewer) return
     const s = get()
+    // The active model may have been unloaded since: naming it would make every other inert.
+    const active = v.active && s.loaded.includes(v.active) ? v.active : null
     s.pushUndo()
     const sections = sectionsOf(v) ?? NO_SECTIONS
     set({
@@ -1456,7 +1460,7 @@ export const useShell = create<ShellState>((set, get) => ({
       storeyVis: v.storeyVis ?? {},
       modelVis: v.modelVis ?? {},
       stack: v.stack ?? [],
-      active: v.active ?? null,
+      active,
       grids: v.grids,
       levels: v.levels,
       view: null,
@@ -1466,7 +1470,7 @@ export const useShell = create<ShellState>((set, get) => ({
     vw.batch(() => {
       vw.setGrids(v.grids)
       vw.setLevels(v.levels)
-      vw.setPickable(pickableFor(v.active))
+      vw.setPickable(pickableFor(active))
       vw.setSections(sectionsConfigOf(sections))
       if (v.cam && viewpointFrameMatches(v)) vw.setCamera(v.cam)
       else if (v.cam) vw.frameExtents()

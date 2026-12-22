@@ -31,7 +31,7 @@ export { fieldKey };
 export function fieldFromKey(key: string): FieldRef | null {
   const p = key.split('|');
   if (p[0] === 'core') return { kind: 'core', key: p[1] as never };
-  if (p[0] === 'prop') return { kind: 'prop', pset: p[1], prop: p[2] };
+  if (p[0] === 'prop') return { kind: 'prop', pset: p[1], prop: p.slice(2).join('|') };
   if (p[0] === 'formula') return { kind: 'formula', id: p[1] };
   return null;
 }

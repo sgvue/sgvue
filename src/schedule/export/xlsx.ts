@@ -24,10 +24,12 @@ export interface Sheet {
 /**
  * Excel rejects several characters outright, truncates past 31, and cannot hold two sheets
  * with the same name — so two saved schedules called "Doors" would silently lose one.
+ * It also refuses a name that starts or ends with an apostrophe, and the reserved `History`.
  * `taken` carries the names already used so the second becomes "Doors (2)".
  */
 export function sheetName(wanted: string, taken: Set<string>): string {
-  const base = (wanted.trim() || 'Schedule').replace(/[\\/*?:[\]]/g, '').slice(0, 31).trim() || 'Schedule';
+  const clean = wanted.replace(/[\\/*?:[\]]/g, '').replace(/^['\s]+/, '').slice(0, 31).replace(/['\s]+$/, '');
+  const base = !clean ? 'Schedule' : clean.toLowerCase() === 'history' ? 'History sheet' : clean;
   if (!taken.has(base.toLowerCase())) { taken.add(base.toLowerCase()); return base; }
   for (let n = 2; ; n++) {
     const suffix = ` (${n})`;

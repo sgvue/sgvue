@@ -85,6 +85,8 @@ export const REST_LENGTH = 1e-6
 
 /** L289. Bring `a` within half a turn of `ref` so the ease takes the short way round. */
 export function wrapNear(a: number, ref: number): number {
+  // Whole turns first when it is far off: a link can carry 1e17, where `a - 2π === a` for ever.
+  if (Math.abs(a - ref) > 1000) a = ref + ((a - ref) % (2 * Math.PI))
   while (a - ref > Math.PI) a -= 2 * Math.PI
   while (ref - a > Math.PI) a += 2 * Math.PI
   return a
@@ -463,6 +465,10 @@ export function createCameraRig(options: CameraRigOptions): CameraRig {
       proj: projection
     }),
     setCamera: (c) => {
+      // A share link's camera is unchecked text. One that is not seven finite numbers would put
+      // NaN in the ease, which no later Fit can take out: it is ignored, as no camera is.
+      const nums = [c.theta, c.phi, c.dist, c.half, ...(Array.isArray(c.target) ? c.target : [])]
+      if (nums.length !== 7 || !nums.every(Number.isFinite)) return
       if (c.proj && c.proj !== projection) setProjection(c.proj)
       goal.theta = c.theta
       goal.phi = c.phi

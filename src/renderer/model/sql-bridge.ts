@@ -30,7 +30,7 @@ export class SqlBridge {
   /** The built database, owned here so a terminated worker can be rebuilt from it. */
   private bytes: Uint8Array | null = null
   /** The outstanding `build` or `restore`; only ever one at a time. */
-  private loading: Pending<{ elements: number; ms: number }> | null = null
+  private loading: (Pending<{ elements: number; ms: number }> & { request: SqlRequest }) | null = null
   private queries = new Map<number, Pending<SqlQueryResult> & { timer: number }>()
   private nextRequestId = 1
   /** Bumped by `dispose`, so a load queued behind another never starts after it. */
@@ -137,7 +137,7 @@ export class SqlBridge {
 
   private sendLoad(request: SqlRequest): Promise<{ elements: number; ms: number }> {
     return new Promise((resolve, reject) => {
-      this.loading = { resolve, reject }
+      this.loading = { resolve, reject, request }
       this.send(request)
     })
   }
@@ -159,8 +159,17 @@ export class SqlBridge {
       const timer = setTimeout(() => {
         const timedOut = new Error(`query cancelled after ${SQL_TIMEOUT_MS / 1000} s`)
         this.queries.delete(requestId)
+        // A build queued behind the runaway query dies with the worker: it is sent again to the
+        // new one, or the kept bytes would bring back the federation it was replacing.
+        const cut = this.loading?.request.type === 'build' ? this.loading : null
+        if (cut) this.loading = null
         this.kill(timedOut)
         reject(timedOut)
+        if (cut) {
+          this.loading = cut
+          this.send(cut.request)
+          return
+        }
         // Sent by copy, never transferred: the bridge must still own the bytes afterwards.
         if (this.bytes) this.load({ type: 'restore', bytes: this.bytes }).catch(() => {})
         else this.ready = this.idle()

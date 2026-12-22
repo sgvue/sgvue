@@ -85,6 +85,24 @@ describe('camera — wrapNear', () => {
   it('leaves an angle already near the reference alone', () => {
     for (const a of [-3, -1, 0, 0.5, 2, 3]) expect(wrapNear(a, a + 0.1)).toBeCloseTo(a, 12)
   })
+
+  it('answers for an angle so large that a turn no longer changes it', () => {
+    for (const a of [1e17, -1e17, 5000]) expect(Math.abs(wrapNear(a, 1) - 1)).toBeLessThanOrEqual(Math.PI)
+  })
+})
+
+describe('camera — setCamera reads a share link', () => {
+  it.each([
+    {},
+    { theta: NaN, phi: 1, dist: 50, half: 20, target: [0, 0, 0], proj: 'persp' },
+    { theta: 1, phi: 1, dist: 50, half: 20, target: [0, null, 0], proj: 'persp' },
+    { theta: 1, phi: 1, dist: 50, half: 20, target: 'abc', proj: 'persp' }
+  ])('ignores a camera that is not seven numbers: %j', (bad) => {
+    const rig = createCameraRig({ scale: 1, bbox: MOCK })
+    const before = rig.getCamera()
+    rig.setCamera(bad as never)
+    expect(rig.getCamera()).toEqual(before)
+  })
 })
 
 describe('camera — fitBox', () => {

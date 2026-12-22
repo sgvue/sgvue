@@ -54,7 +54,7 @@ export function planComputed(def: ScheduleDef): ComputedPlan {
   const byHeading = new Map<string, { field: FieldRef; count: number }>();
   for (const c of def.columns) {
     if (c.field.kind !== 'core' && c.field.kind !== 'prop') continue;
-    const h = headingOf(c, def).toLowerCase();
+    const h = nameKey(headingOf(c, def));
     const hit = byHeading.get(h);
     if (hit) hit.count++;
     else byHeading.set(h, { field: c.field, count: 1 });
@@ -151,7 +151,7 @@ export function calcProblems(store: ModelStore, def: ScheduleDef): Map<string, s
   const names = calcNames(def);
   const known = new Set(def.columns
     .filter((c) => c.field.kind === 'core' || c.field.kind === 'prop')
-    .map((c) => headingOf(c, def).toLowerCase()));
+    .map((c) => nameKey(headingOf(c, def))));
   for (const [k, b] of names.bindings) if (b.kind === 'calc') known.add(k);
   const kindByName = kindsByHeading(store, def);
 

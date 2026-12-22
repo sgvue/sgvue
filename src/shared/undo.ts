@@ -93,6 +93,8 @@ export interface UndoHistory {
   readonly canRedo: boolean
   /** Drop both stacks — a new federation has no shared history with the old one. */
   reset(): void
+  /** Unloaded elements leave every snapshot: a later model can take their slot, and their ids. */
+  forget(gone: ReadonlySet<number>): void
   /** For tests and the Build Report: how deep each side is. */
   depth(): { undo: number; redo: number }
 }
@@ -128,6 +130,15 @@ export function createUndoHistory(cap: number = UNDO_CAP): UndoHistory {
     },
     get canRedo() {
       return redo.length > 0
+    },
+    forget(gone) {
+      const clean = (snap: VisSnapshot): VisSnapshot => {
+        const o = JSON.parse(snap) as { hidden?: Record<string, boolean> }
+        for (const id of Object.keys(o.hidden ?? {})) if (gone.has(+id)) delete o.hidden![id]
+        return JSON.stringify(o)
+      }
+      undo = undo.map(clean)
+      redo = redo.map(clean)
     },
     reset() {
       undo = []

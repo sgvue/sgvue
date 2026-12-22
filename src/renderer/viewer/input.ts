@@ -427,6 +427,11 @@ export function attachInput(host: InputHost, ndc: Vector2): InputHandle {
     host.toolClick(hit, px, py)
   }
 
+  /** The OS took the pointer mid-press: no `pointerup` will come, so the drag ends here. */
+  const onPointerCancel = (): void => {
+    down.on = false
+  }
+
   const onPointerLeave = (): void => host.hoverOut()
 
   const onWheel = (e: WheelEvent): void => {
@@ -457,6 +462,7 @@ export function attachInput(host: InputHost, ndc: Vector2): InputHandle {
   canvas.addEventListener('pointerdown', onPointerDown)
   canvas.addEventListener('pointermove', onPointerMove)
   canvas.addEventListener('pointerup', onPointerUp)
+  canvas.addEventListener('pointercancel', onPointerCancel)
   canvas.addEventListener('pointerleave', onPointerLeave)
   canvas.addEventListener('wheel', onWheel, { passive: false })
   canvas.addEventListener('dblclick', onDoubleClick)
@@ -470,6 +476,7 @@ export function attachInput(host: InputHost, ndc: Vector2): InputHandle {
     canvas.removeEventListener('pointerdown', onPointerDown)
     canvas.removeEventListener('pointermove', onPointerMove)
     canvas.removeEventListener('pointerup', onPointerUp)
+    canvas.removeEventListener('pointercancel', onPointerCancel)
     canvas.removeEventListener('pointerleave', onPointerLeave)
     canvas.removeEventListener('wheel', onWheel)
     canvas.removeEventListener('dblclick', onDoubleClick)

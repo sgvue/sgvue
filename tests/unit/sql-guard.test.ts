@@ -39,6 +39,12 @@ describe('sql guard — accepts a single read', () => {
     expect(ok('SELECT 1;').sql).toBe(`SELECT * FROM (SELECT 1) LIMIT ${SQL_ROW_FETCH}`)
   })
 
+  it('keeps the wrapper’s closing bracket out of a trailing comment', () => {
+    expect(ok('SELECT 1 -- all').sql).toBe(`SELECT * FROM (SELECT 1 -- all\n) LIMIT ${SQL_ROW_FETCH}`)
+    expect(ok('SELECT 1; -- done').sql).toBe(`SELECT * FROM (SELECT 1) LIMIT ${SQL_ROW_FETCH}`)
+    expect(ok("SELECT ';' AS a;").sql).toBe(`SELECT * FROM (SELECT ';' AS a) LIMIT ${SQL_ROW_FETCH}`)
+  })
+
   it('wraps SELECT and WITH with the row cap', () => {
     expect(ok('SELECT type FROM element').sql).toBe(
       `SELECT * FROM (SELECT type FROM element) LIMIT ${SQL_ROW_FETCH}`

@@ -438,6 +438,12 @@ function finishUpload(id: string): void {
   if (l?.timer) clearTimeout(l.timer)
   live.delete(id)
   useShell.getState().patchUpload(id, { pct: 100, stage: 'ready', done: true })
+  joinIfSettled()
+}
+
+/** Once every row is done or refused, whichever came last, what was parsed joins. */
+function joinIfSettled(): void {
+  if (!pending.length) return
   // The design waits for every row that is not `done`; a rejected row never is, which left
   // a good file parsed and unloaded behind a bad one. Error rows are excluded.
   if (useShell.getState().uploads.some((u) => !u.done && !u.error)) return
@@ -569,6 +575,7 @@ function fail(id: string, err: unknown): void {
   if (!useShell.getState().booted) {
     useShell.getState().setInitErr('Could not open that model — ' + message + '.')
   }
+  joinIfSettled()
 }
 
 /* ────────────────────────────── entry points ────────────────────────────── */

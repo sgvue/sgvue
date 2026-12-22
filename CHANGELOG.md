@@ -8,6 +8,28 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **A damaged or cut-off IFC no longer breaks the files opened after it.** It could use up the
+  parser's memory, so the next good file failed too. A single element with an invalid placement
+  no longer blanks every model.
+- **One bad file in a batch no longer keeps the good ones from opening** when it is the last to
+  fail.
+- **Undo after unloading a model** no longer hides elements of the model that took its place, and
+  a viewpoint whose active model was unloaded no longer leaves the other models unselectable.
+- **IFC data that was misread:** the classification system behind nested references, property
+  sets given as an `IfcPropertySetDefinitionSet`, groups assigned by factor, the length of some
+  gridlines, and spatial structures that refer to themselves.
+- **Vee keeps knowing the model after the API key changes**, and a reply cut
+  off by a full context window no longer breaks the conversation. A query ending in a comment runs.
+- **Schedules:** typing `sqrt()` or opening a malformed schedule file no longer stops the window; a
+  formula over an unknown value is blank instead of a wrong answer; blanks sort last in both
+  directions; a colour rule for `1200` matches `1,200`; Excel opens every sheet name.
+- **A malformed share link** opens without its broken parts instead of failing or freezing, and on
+  macOS a link opens a window when none is open.
+- **Smaller ones:** Enter while composing Chinese, Japanese or Korean text no longer sends or
+  renames; no `-0` in a readout; the 3D view stays sharp when moved to another display.
+
 ## [1.7.0] - 2026-11-25
 
 ### Added

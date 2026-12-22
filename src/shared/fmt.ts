@@ -44,19 +44,24 @@ export const DASH = '—'
 export const thin = (v: number): string =>
   v.toLocaleString('en-US').replace(/,/g, THIN_SPACE)
 
+/** Metres → whole millimetres. `+ 0` turns a −0 into 0, which would print as `-0`. */
+const wholeMm = (metres: number): number => Math.round(metres * 1000) + 0
+/** Three-decimal text with no minus on a value that rounds to zero. */
+const noMinusZero = (text: string): string => (text === '-0.000' ? '0.000' : text)
+
 /** Property-card value: booleans as True/False, numbers grouped, anything else as-is. */
 export const fmtV = (v: unknown): string =>
   typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? thin(v) : String(v)
 
 /** Metres → `"2 400 mm"` (plain space). Property-card geometry rows. */
-export const mmv = (metres: number): string => thin(Math.round(metres * 1000)) + ' mm'
+export const mmv = (metres: number): string => thin(wholeMm(metres)) + ' mm'
 
 /** Metres → `"2 400 mm"` with a THIN space before the unit. Dimension labels only. */
 export const mmTxt = (metres: number): string =>
-  thin(Math.round(metres * 1000)) + THIN_SPACE + 'mm'
+  thin(wholeMm(metres)) + THIN_SPACE + 'mm'
 
 /** Metres → `"2 400"`, no unit. The live measure label prints the unit separately. */
-export const mmPlain = (metres: number): string => thin(Math.round(metres * 1000))
+export const mmPlain = (metres: number): string => thin(wholeMm(metres))
 
 /** Metres → `"+4 000"` / `"−1 000"` with U+2212. Storey elevations, level tags. */
 export const signedMm = (metres: number): string => {
@@ -65,10 +70,7 @@ export const signedMm = (metres: number): string => {
 }
 
 /** `28 500.000` — three decimals, thin-space grouping. Coordinate readouts. */
-export const f3 = (v: number): string =>
-  v
-    .toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-    .replace(/,/g, THIN_SPACE)
+export const f3 = (v: number): string => group3(v).replace(/,/g, THIN_SPACE)
 
 /**
  * `+10.500` / `−1.200` — `f3` with an explicit sign, U+2212 for a negative, as `signedMm` has.
@@ -126,7 +128,7 @@ export function signedFtIn(metres: number): string {
 }
 
 /** `2.400` — three decimals, no grouping. Measure rows in metres, box volume. */
-export const fixed3 = (v: number): string => v.toFixed(3)
+export const fixed3 = (v: number): string => noMinusZero(v.toFixed(3))
 
 /** `5.76` — two decimals, no grouping. Footprint area. */
 export const fixed2 = (v: number): string => v.toFixed(2)
@@ -142,7 +144,7 @@ export const group = (v: number): string => v.toLocaleString('en-US')
  * (`SGVue.dc.html:1749`), which is *not* `f3` above: that one groups with thin spaces.
  */
 export const group3 = (v: number): string =>
-  v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+  noMinusZero(v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 }))
 
 /* ────────────────────────────── text, not numbers ────────────────────────────── */
 

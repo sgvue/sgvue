@@ -435,13 +435,14 @@ const OPEN_OPTIONS = {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  installDeepLinks()
+  const ensureWindow = (): void => {
+    if (!mainWindow()) createWindow()
+  }
+  installDeepLinks(ensureWindow)
   // 2026-11-08 (phase 5, D10) — a double-clicked `.sgvue`: macOS `open-file` (which, like
   // `open-url`, can fire before `ready`) and `argv` on Windows and Linux, first launch and second.
   // After `installDeepLinks`, so its `second-instance` listener brings the window forward first.
-  installProjectLaunch(() => {
-    if (!mainWindow()) createWindow()
-  })
+  installProjectLaunch(ensureWindow)
   gpuAsked = chooseGpu()
   if (gpuAsked) watchGpuCrash(gpuAsked)
 
@@ -469,9 +470,7 @@ if (!app.requestSingleInstanceLock()) {
 
     createWindow()
 
-    app.on('activate', () => {
-      if (!mainWindow()) createWindow()
-    })
+    app.on('activate', ensureWindow)
   })
 
   app.on('window-all-closed', () => {

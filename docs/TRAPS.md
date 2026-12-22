@@ -130,6 +130,12 @@ named so each trap can be traced to its original write-up.
 - **`GetTypeCodeFromName` hashes whatever it is given** — an entity name this schema does not
   define comes back as a plausible-looking number rather than 0. Round-trip it through
   `GetNameFromTypeCode` and treat `<web-ifc-type-unknown>` as absent. — Phase 1a
+- **A file cut inside a token aborts web-ifc at about 4 GB**, and the module's memory never
+  shrinks: later good files abort in it too. Drop the parser on a `WebAssembly.RuntimeError` and
+  start a new one; models already open keep theirs. — 2026-12-22 review
+- **A degenerate placement comes back as NaN.** `IfcAxis2Placement3D` with `RefDirection` along
+  `Axis` gives a NaN matrix; skip the part before it can become the federation offset.
+  — 2026-12-22 review
 - **Numeric attributes have no `value` key of their own.** A measure arrives as
   `{ type: 4, _internalValue: "3525.", _representationValue: 3525, name: "IFCLENGTHMEASURE" }`;
   `.value` is a prototype getter, so anything that walks own properties misses it. The `name`

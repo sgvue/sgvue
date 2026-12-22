@@ -25,7 +25,7 @@ import type { FederationOffset, GeometryChunk } from '../../shared/geometry-cont
 import type { ModelIndex, Units } from '../../shared/model-index.types'
 import { DEFAULT_DISPLAY_UNIT, displayUnitOf } from '../../shared/units'
 import type { SessionFile } from '../../shared/session-codec'
-import { planRotationOf, useShell, setModelFiles, setViewer } from '../state/shell'
+import { forgetInHistory, planRotationOf, useShell, setModelFiles, setViewer } from '../state/shell'
 import type { ModelMeta, Viewer } from '../viewer/viewer-core'
 import { elementBoxes } from './element-boxes'
 import { planBoxRows, planFrameOf } from './plan-boxes'
@@ -497,7 +497,7 @@ export class FederationController {
   async removeModel(modelKey: string): Promise<void> {
     if (!this.viewer || !this.isOpen(modelKey)) return
     useShell.getState().beginModels('Rebuilding federation…')
-    this.unjoin(modelKey)
+    forgetInHistory(new Set(this.unjoin(modelKey)))
     this.files.delete(modelKey)
     this.parse.close(modelKey)
     if (!this.federation.models.length) this.resetBoot()
@@ -537,6 +537,7 @@ export class FederationController {
    */
   private dropReplaced(modelKey: string): void {
     const gone = new Set(this.unjoin(modelKey, false))
+    forgetInHistory(gone)
     // Not redundant although the replacement now has a slot of its own: the old model's slot
     // is free from here on, and a later model of the same batch can take it — and with it the
     // very ids that would otherwise inherit the old model's hidden elements.

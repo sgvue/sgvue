@@ -522,6 +522,7 @@ function wireColumns(root: HTMLElement) {
     // positions is meaningless. Cleared before the repaint, not after, or one paint marks
     // the wrong headings.
     state.selectedCols = [];
+    state.litBy = null;
     // Same currency, same deadline: a last-clicked column to the RIGHT of the removed one
     // names its neighbour once the list closes up.
     if (state.selectedColumn !== null && state.selectedColumn > i) state.selectedColumn -= 1;
@@ -990,7 +991,10 @@ function wireCalculated(root: HTMLElement) {
   onClick(root, '[data-act="calc-add-percent"]', () => updateDef((def) => act.addCalculated(def, 'percentage')));
 
   // A column pointing at a deleted calculation would render blank forever, so it goes too.
-  onClick(root, '[data-act="calc-remove"]', (el) => updateDef((def) => act.removeCalculated(def, byId(el))));
+  onClick(root, '[data-act="calc-remove"]', (el) => {
+    state.litBy = null;
+    updateDef((def) => act.removeCalculated(def, byId(el)));
+  });
   liveText(root, '[data-act="calc-name"]', (def, v, el) =>
     named(def, `calc:${byId(el)}`, v, nameBoxProblem(def, byId(el), v), () => act.updateCalculated(def, byId(el), { name: v })));
   liveText(root, '[data-act="calc-formula"]', (def, v, el) => act.updateCalculated(def, byId(el), { formula: v }));

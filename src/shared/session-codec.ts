@@ -630,6 +630,44 @@ export function encodeState(payload: SessionPayload): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+const isBool = (v: unknown): boolean => typeof v === 'boolean'
+const isText = (v: unknown): v is string => typeof v === 'string'
+const isTextOrNull = (v: unknown): boolean => v === null || isText(v)
+const oneOf = (...all: string[]) => (v: unknown): boolean => isText(v) && all.includes(v)
+const isRule = (v: unknown): boolean => isRecord(v) && isText(v.prop) && isText(v.op)
+const isStep = (v: unknown): boolean =>
+  isRecord(v) && isText(v.action) && Array.isArray(v.rules) && v.rules.every(isRule)
+
+/** What each key must be for the restore to read it. `sections` and `units` have readers of their own. */
+const SHAPES: Partial<Record<keyof SessionPayload, (v: unknown) => boolean>> = {
+  models: (v) => Array.isArray(v) && v.every(isText),
+  files: (v) => Array.isArray(v) && v.every((f) => isRecord(f) && isText(f.path) && isText(f.name)),
+  uploadNames: (v) => isRecord(v) && Object.values(v).every(isText),
+  hidden: isRecord,
+  storeyVis: isRecord,
+  modelVis: isRecord,
+  active: isTextOrNull,
+  modelColors: (v) => isRecord(v) && Object.values(v).every(isText),
+  nativeMats: isBool,
+  treeMode: oneOf('entity', 'type'),
+  grids: isBool,
+  levels: isBool,
+  shadows: isBool,
+  theme: oneOf('dark', 'light'),
+  snap: isBool,
+  dims: isBool,
+  stack: (v) => Array.isArray(v) && v.every(isStep),
+  hlColor: isText,
+  view: isTextOrNull,
+  cam: (v) => v === null || (isRecord(v) && (v.proj === undefined || oneOf('persp', 'ortho')(v.proj)))
+}
+
+/** The payload without the keys that hold the wrong kind of value: each is as good as absent. */
+const wellFormed = (p: Record<string, unknown>): SessionPayload =>
+  Object.fromEntries(
+    Object.entries(p).filter(([k, v]) => !Object.hasOwn(SHAPES, k) || SHAPES[k as keyof SessionPayload]!(v))
+  ) as unknown as SessionPayload
+
 /**
  * `SGVue.dc.html:1713`. Tolerant by contract: anything that is not a payload gives `null`,
  * because this reads a string a person pasted.
@@ -642,8 +680,7 @@ export function decodeState(b: string): SessionPayload | null {
       [...binary].map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('')
     )
     const value: unknown = JSON.parse(json)
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-    return value as SessionPayload
+    return isRecord(value) ? wellFormed(value) : null
   } catch {
     return null
   }

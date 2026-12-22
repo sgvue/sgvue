@@ -1387,6 +1387,8 @@ export default function ChatPanel(): React.JSX.Element | null {
 
   /** `:2013` — Enter sends, Shift+Enter does not. During a turn the main window's `sendChat` does nothing. */
   const onChatKey = (e: React.KeyboardEvent): void => {
+    // Enter that accepts an IME conversion (Chinese, Japanese, Korean) is the IME's, not a send.
+    if (e.nativeEvent.isComposing) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       post({ type: 'send', text: st.chatInput })

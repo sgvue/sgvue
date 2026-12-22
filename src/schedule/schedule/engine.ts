@@ -266,8 +266,8 @@ export function runSchedule(
       const ka = keys.get(a)!, kb = keys.get(b)!;
       for (let i = 0; i < levels.length; i++) {
         for (let j = 0; j < ka[i].length; j++) {
-          const c = compareCells(ka[i][j], kb[i][j]);
-          if (c !== 0) return levels[i].dir === 'desc' ? -c : c;
+          const c = compareCells(ka[i][j], kb[i][j], levels[i].dir);
+          if (c !== 0) return c;
         }
       }
       return a - b;

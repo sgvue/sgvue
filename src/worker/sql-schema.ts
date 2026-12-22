@@ -147,7 +147,7 @@ CREATE TABLE material (
   kind      TEXT, -- IfcMaterial | IfcMaterialLayerSet | IfcMaterialLayerSetUsage | …
   name      TEXT,
   layer     TEXT, -- layer name, NULL on the material row itself
-  thickness REAL  -- as authored
+  thickness REAL  -- metres
 );
 
 CREATE TABLE classification (

@@ -102,8 +102,19 @@ const source = (): Promise<ReadOnlyIfcSource> => {
   return sourcePromise
 }
 
-/** Models stay open for raw-line requests until the renderer closes them. */
-const openModels = new Map<string, number>()
+/** Models stay open for raw-line requests until the renderer closes them, each with its own parser. */
+const openModels = new Map<string, { src: ReadOnlyIfcSource; modelID: number }>()
+
+/**
+ * A damaged or cut-off file can make web-ifc allocate to its 4 GB limit and abort. That memory
+ * never shrinks, and the next good file would abort in it too, so the next one gets a new parser;
+ * the models already open keep the one they were read with.
+ */
+function dropIfAborted(err: unknown): boolean {
+  if (!(err instanceof WebAssembly.RuntimeError)) return false
+  sourcePromise = null
+  return true
+}
 
 /* ────────────────────────────── parse ────────────────────────────── */
 
@@ -174,7 +185,12 @@ async function parse(modelKey: string, fileName: string, source0: Blob): Promise
     return bytes
   }
 
-  const modelID = src.openFromCallback(read)
+  let modelID = -1
+  try {
+    modelID = src.openFromCallback(read)
+  } catch (err) {
+    if (!dropIfAborted(err)) throw err
+  }
   if (modelID < 0) throw new Error(`web-ifc could not open ${fileName}`)
   let sha256: string
   let index: ReturnType<typeof buildModelIndex>
@@ -205,8 +221,8 @@ async function parse(modelKey: string, fileName: string, source0: Blob): Promise
   // stays open for raw-line requests until the new file has parsed. Only then is it closed,
   // so a file that fails to parse leaves the old one exactly as it was.
   const replaced = openModels.get(modelKey)
-  if (replaced !== undefined) src.close(replaced)
-  openModels.set(modelKey, modelID)
+  if (replaced) replaced.src.close(replaced.modelID)
+  openModels.set(modelKey, { src, modelID })
 
   const { elements, ...meta } = index
   post({ type: 'meta', modelKey, meta })
@@ -229,13 +245,15 @@ async function parse(modelKey: string, fileName: string, source0: Blob): Promise
 
 ctx.onmessage = (event: MessageEvent<ParseRequest>): void => {
   const request = event.data
-  const fail = (err: unknown): void =>
+  const fail = (err: unknown): void => {
+    dropIfAborted(err)
     post({
       type: 'error',
       modelKey: 'modelKey' in request ? request.modelKey : undefined,
       requestId: 'requestId' in request ? request.requestId : undefined,
       message: err instanceof Error ? err.message : String(err)
     })
+  }
 
   switch (request.type) {
     case 'parse':
@@ -243,24 +261,24 @@ ctx.onmessage = (event: MessageEvent<ParseRequest>): void => {
       return
 
     case 'rawLine':
-      source()
-        .then((src) => {
-          const modelID = openModels.get(request.modelKey)
+      Promise.resolve()
+        .then(() => {
+          const open = openModels.get(request.modelKey)
           post({
             type: 'rawLine',
             requestId: request.requestId,
-            line: modelID === undefined ? null : readRawLine(src, modelID, request.expressId)
+            line: open ? readRawLine(open.src, open.modelID, request.expressId) : null
           })
         })
         .catch(fail)
       return
 
     case 'close':
-      source()
-        .then((src) => {
-          const modelID = openModels.get(request.modelKey)
-          if (modelID !== undefined) {
-            src.close(modelID)
+      Promise.resolve()
+        .then(() => {
+          const open = openModels.get(request.modelKey)
+          if (open) {
+            open.src.close(open.modelID)
             openModels.delete(request.modelKey)
           }
         })
@@ -268,13 +286,13 @@ ctx.onmessage = (event: MessageEvent<ParseRequest>): void => {
       return
 
     case 'geometry':
-      source()
-        .then((src) => {
-          const modelID = openModels.get(request.modelKey)
-          if (modelID === undefined) {
+      Promise.resolve()
+        .then(() => {
+          const open = openModels.get(request.modelKey)
+          if (!open) {
             throw new Error(`no open model "${request.modelKey}" — parse it first`)
           }
-          const summary = streamGeometry(src, modelID, {
+          const summary = streamGeometry(open.src, open.modelID, {
             modelKey: request.modelKey,
             offset: request.offset,
             onChunk: (chunk, transfer) =>

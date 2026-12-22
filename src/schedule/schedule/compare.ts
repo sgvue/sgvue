@@ -148,12 +148,13 @@ function equalValues(cell: Cell, want: FilterRule['value']): boolean {
  */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-export function compareCells(a: Cell | undefined, b: Cell | undefined): number {
+export function compareCells(a: Cell | undefined, b: Cell | undefined, dir: 'asc' | 'desc' = 'asc'): number {
   const aEmpty = a === undefined || a.v === '';
   const bEmpty = b === undefined || b.v === '';
   if (aEmpty || bEmpty) return aEmpty && bEmpty ? 0 : aEmpty ? 1 : -1;
 
-  if (typeof a!.v === 'number' && typeof b!.v === 'number') return a!.v - b!.v;
-  if (typeof a!.v === 'boolean' && typeof b!.v === 'boolean') return Number(a!.v) - Number(b!.v);
-  return collator.compare(textOf(a), textOf(b));
+  const sign = dir === 'desc' ? -1 : 1;
+  if (typeof a!.v === 'number' && typeof b!.v === 'number') return sign * (a!.v - b!.v);
+  if (typeof a!.v === 'boolean' && typeof b!.v === 'boolean') return sign * (Number(a!.v) - Number(b!.v));
+  return sign * collator.compare(textOf(a), textOf(b));
 }

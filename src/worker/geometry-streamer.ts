@@ -501,6 +501,9 @@ export function streamGeometry(
        * what the GPU will see.
        */
       toZUp(m, composed)
+      // A degenerate placement (a RefDirection along its Axis) comes back as NaN. Taken as the
+      // federation offset it would blank every model, so the part is left out instead.
+      if (!composed.every(Number.isFinite)) continue
 
       // The first placement of the first model fixes the offset, rounded to whole metres so
       // it is exact and reproducible run to run. Chosen **after** the swap, so it is stated in

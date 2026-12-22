@@ -70,7 +70,7 @@ const FNS: Record<string, { args: number[]; text?: true; fn: (a: Val[]) => Val }
   sqrt: { args: [1], fn: ([v]) => Math.sqrt(num(v)) },
   min: { args: [2, 3, 4], fn: (a) => Math.min(...a.map(num)) },
   max: { args: [2, 3, 4], fn: (a) => Math.max(...a.map(num)) },
-  if: { args: [3], fn: ([c, a, b]) => (num(c) !== 0 ? a : b) },
+  if: { args: [3], fn: ([c, a, b]) => (Number.isNaN(c) ? NaN : num(c) !== 0 ? a : b) },
   // Text predicates. Each answers 1 or 0, so it drops straight into if() and into a sum.
   contains: { args: [2], text: true, fn: ([a, b]) => (str(a).includes(str(b)) ? 1 : 0) },
   starts: { args: [2], text: true, fn: ([a, b]) => (str(a).startsWith(str(b)) ? 1 : 0) },
@@ -316,6 +316,8 @@ function apply(op: string, a: Val, b: Val): Val {
 }
 
 function applyNum(op: string, a: number, b: number): number {
+  // Unknown in, unknown out: a division by zero must not answer "no" to a comparison.
+  if (Number.isNaN(a) || Number.isNaN(b)) return NaN;
   switch (op) {
     case '+': return a + b;
     case '-': return a - b;
@@ -434,7 +436,7 @@ function walkDims(src: string, kindByName: Map<string, string>): { top?: Dim | '
       if ((Object.hasOwn(FNS, tok.v) && FNS[tok.v].text) || /^(len)$/.test(tok.v)) { st.push(ZERO); continue; }
       if (tok.v === 'sqrt') {
         const a = args[0];
-        if (typeof a === 'string') { st.push('unknown'); continue; }
+        if (a === undefined || typeof a === 'string') { st.push('unknown'); continue; }
         // sqrt of an area is a length; sqrt of an odd exponent has no name.
         st.push(a.L % 2 || a.M % 2 || a.A % 2 ? 'unknown' : { L: a.L / 2, M: a.M / 2, A: a.A / 2 });
         continue;

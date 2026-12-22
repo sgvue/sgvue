@@ -58,23 +58,24 @@ export type SqlGuardResult =
   | { ok: false; reason: string }
 
 /**
- * Blank out `--` comments, block comments and every quoted run, replacing each with a
- * single space so neighbouring tokens cannot be glued together. Lengths are not preserved;
- * only the analysis copy is produced here, never the SQL that runs.
+ * Blank out `--` comments, block comments and every quoted run with spaces, so neighbouring
+ * tokens cannot be glued together and every other character keeps its place. Only the analysis
+ * copy is produced here, never the SQL that runs.
  */
 export function stripSqlLiterals(sql: string): string {
   let out = ''
   let i = 0
   while (i < sql.length) {
+    const from = i
     const c = sql[i]
     if (c === '-' && sql[i + 1] === '-') {
       const end = sql.indexOf('\n', i)
       i = end === -1 ? sql.length : end
-      out += ' '
+      out += ' '.repeat(i - from)
     } else if (c === '/' && sql[i + 1] === '*') {
       const end = sql.indexOf('*/', i + 2)
       i = end === -1 ? sql.length : end + 2
-      out += ' '
+      out += ' '.repeat(i - from)
     } else if (c === "'" || c === '"' || c === '`') {
       // SQLite escapes a quote by doubling it, so a doubled quote continues the literal.
       i++
@@ -87,11 +88,11 @@ export function stripSqlLiterals(sql: string): string {
           }
         } else i++
       }
-      out += ' '
+      out += ' '.repeat(i - from)
     } else if (c === '[') {
       const end = sql.indexOf(']', i)
       i = end === -1 ? sql.length : end + 1
-      out += ' '
+      out += ' '.repeat(i - from)
     } else {
       out += c
       i++
@@ -139,9 +140,11 @@ export function guardSql(input: string): SqlGuardResult {
     }
   }
 
-  // The statement that runs is the caller's own text, minus a trailing semicolon so the
-  // wrapper stays valid SQL.
-  const body = sql.replace(/;\s*$/, '')
+  // The statement that runs is the caller's own text up to its semicolon, so the wrapper stays
+  // valid SQL — and on a line of its own when it holds a `--`, which would take the `)` with it.
+  const semicolon = analysed.indexOf(';')
+  const text = semicolon === -1 ? sql : sql.slice(0, semicolon)
+  const body = text.includes('--') ? text + '\n' : text
   return {
     ok: true,
     head: allowed,

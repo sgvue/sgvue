@@ -254,7 +254,8 @@ export default function FilterCard(): React.JSX.Element | null {
                     'font:400 12px/1.3 var(--sans);color:var(--ink);background:var(--card);border:1px solid var(--border-strong);border-radius:8px;padding:6px 6px;min-width:0'
                   )}
                 >
-                  {st.propKeys.map((k) => (
+                  {/* A saved set can name a property these models lack: listed, or the select would show another. */}
+                  {(st.propKeys.includes(r.prop) ? st.propKeys : [r.prop, ...st.propKeys]).map((k) => (
                     <option key={k} value={k}>
                       {k}
                     </option>

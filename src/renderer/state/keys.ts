@@ -40,6 +40,7 @@ export interface KeyEventLike {
   key: string
   metaKey?: boolean
   ctrlKey?: boolean
+  altKey?: boolean
   shiftKey?: boolean
 }
 
@@ -59,8 +60,9 @@ export function keyAction(e: KeyEventLike, s: KeyState): KeyAction | null {
   // Every letter below is the letter alone. A key pressed with ⌘ or Ctrl is the menu's or the
   // OS's — ⌘S / ⇧⌘S Save Project (2026-11-07), ⌘C / ⌘X / ⌘V the Edit menu, ⌘H Hide, ⌘M
   // Minimise (2026-11-09) — and the key still reaches the page first, so it must do nothing here:
-  // ⌘C over the property card's selected text used to arm the spot tool.
-  if (e.metaKey || e.ctrlKey) return null
+  // ⌘C over the property card's selected text used to arm the spot tool. With Alt it is Windows'
+  // menu bar: Alt+H opens Help, and hid the selection as well (2026-12-22).
+  if (e.metaKey || e.ctrlKey || e.altKey) return null
   if (k === 's' || k === 'S') return { kind: 'toggleSnap' }
   if (k === 'm' || k === 'M') return { kind: 'tool', tool: 'measure' }
   if (k === 'c' || k === 'C') return { kind: 'tool', tool: 'spot' }

@@ -354,6 +354,14 @@ describe('get_view_state reads everything back, in full', () => {
     expect(body.tool).toBeUndefined()
   })
 
+  it('says when it cut a long colour legend', async () => {
+    const groups = Array.from({ length: 80 }, (_, i) => ({ v: `v${i}`, n: 1, c: '#000000', ids: [i] }))
+    useShell.setState({ colorBy: { prop: 'Mark', groups } as never })
+    const { colorBy } = await run('get_view_state')
+    expect(colorBy).toMatchObject({ property: 'Mark', totalGroups: 80, truncated: true })
+    expect((colorBy as { groups: unknown[] }).groups).toHaveLength(50)
+  })
+
   it('names a model as its sidebar row does — the library’s label when there is one', async () => {
     st().setLibrary(SAMPLE_FILES.map((f) => ({ key: f.key, name: f.name, file: f.file, swatch: f.swatch })))
     const names = ((await run('get_view_state')).models as { name: string }[]).map((m) => m.name)

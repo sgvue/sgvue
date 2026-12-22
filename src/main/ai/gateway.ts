@@ -537,7 +537,8 @@ export class AiGateway {
           })
         }
 
-        if (message.stop_reason === 'max_tokens') {
+        // Out of output, or out of context: either way it was cut mid-answer, perhaps mid-tool-call.
+        if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded') {
           return this.finishError(turn.turnId, baseLength, {
             kind: 'max_tokens',
             message: 'The reply was cut off before it finished. Ask for less at a time.'
@@ -566,8 +567,12 @@ export class AiGateway {
           continue
         }
 
-        // `end_turn`, `stop_sequence`, or a stop reason we have no special handling for.
-        request.messages.push({ role: 'assistant', content: message.content })
+        // `end_turn`, `stop_sequence`, or a stop reason we have no special handling for. The API
+        // refuses an empty assistant message in the history, so an empty reply is kept as `Done.`.
+        request.messages.push({
+          role: 'assistant',
+          content: message.content.length ? message.content : [{ type: 'text', text: 'Done.' }]
+        })
         this.history = request.messages.map(decache)
         emit({
           type: 'done',

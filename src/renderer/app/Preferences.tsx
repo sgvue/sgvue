@@ -65,17 +65,20 @@ export default function Preferences({
   // window, since Preferences opens from the native menu — when it closes.
   useDialogFocus(open, box)
 
+  /** A setting main could not read or write says so, as the key's Save does. */
+  const failed = (e: Error): void => setNote(e.message)
+
   useEffect(() => {
     if (!open) return
     setNote('')
     setKey('')
-    void api()?.getSettings().then(setSettings)
+    void api()?.getSettings().then(setSettings, failed)
   }, [open])
 
   if (!open) return null
 
   const patch = (p: Parameters<Window['sgvue']['setSettings']>[0]): void => {
-    void api()?.setSettings(p).then(setSettings)
+    void api()?.setSettings(p).then(setSettings, failed)
   }
 
   const saveModel = (): void => {
@@ -93,7 +96,7 @@ export default function Preferences({
         setKey('')
         setNote('Key saved.')
       })
-      .catch((e: Error) => setNote(e.message))
+      .catch(failed)
   }
 
   return (
@@ -103,9 +106,9 @@ export default function Preferences({
         if (e.target === e.currentTarget) onClose()
       }}
       onKeyDown={(event) => {
-        // A modal owns Escape and Tab: neither reaches the window's own shortcuts behind it.
+        // A modal owns the keyboard: no key reaches the window's own shortcuts behind it.
+        event.stopPropagation()
         if (event.key === 'Escape') {
-          event.stopPropagation()
           onClose()
         } else if (box.current && trapTab(box.current, event)) {
           event.preventDefault()
@@ -118,6 +121,8 @@ export default function Preferences({
       <div
         data-role="prefs"
         ref={box}
+        // Focusable by a click on its own text, so the focus — and Escape — stay inside it.
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -181,7 +186,7 @@ export default function Preferences({
           </span>
           {settings?.hasKey ? (
             <button
-              onClick={() => void api()?.clearApiKey().then(setSettings)}
+              onClick={() => void api()?.clearApiKey().then(setSettings, failed)}
               className="hv-step-ink"
               style={s('font:600 12px/1 var(--sans);color:var(--muted);margin-left:auto')}
             >

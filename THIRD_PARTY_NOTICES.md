@@ -46,7 +46,7 @@ The IBM Plex Sans, Mono and Serif fonts (`@fontsource` packages) are licensed un
 | @fontsource/ibm-plex-sans | 5.3.0 | OFL-1.1 | app.asar: out (font files) | 25 |  |
 | @fontsource/ibm-plex-serif | 5.3.0 | OFL-1.1 | app.asar: out (font files) | 25 |  |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 | app.asar: node_modules | 1 |  |
-| @rollup/plugin-commonjs | bundled in vite 7.3.7 | MIT | app.asar: out (bundler helper code) | 5 | the CommonJS interop helpers (the `_commonjsHelpers` chunk) |
+| @rollup/plugin-commonjs | bundled in vite 7.3.8 | MIT | app.asar: out (bundler helper code) | 5 | the CommonJS interop helpers (the `_commonjsHelpers` chunk) |
 | @stablelib/base64 | 1.0.1 | MIT | app.asar: node_modules | 6 |  |
 | asn1.js | 5.4.1 | MIT | exceljs's browser build | 5 | the registry's latest on 2026-10-05; the build records no version |
 | base64-js | 1.5.1 | MIT | exceljs's browser build | 5 | the copy installed here; the one in the build may be another version |
@@ -136,7 +136,7 @@ The IBM Plex Sans, Mono and Serif fonts (`@fontsource` packages) are licensed un
 | util | 0.12.5 | MIT | exceljs's browser build | 5 | the registry's latest on 2026-10-05; the build records no version |
 | util-deprecate | 1.0.2 | MIT | exceljs's browser build | 5 | the copy installed here; the one in the build may be another version |
 | uuid | 11.1.1 | MIT | exceljs's browser build | 5 | the copy installed here; the one in the build may be another version |
-| vite | 7.3.7 | MIT | app.asar: out (bundler helper code) | 5 | the module-preload helper Vite writes into the bundle |
+| vite | 7.3.8 | MIT | app.asar: out (bundler helper code) | 5 | the module-preload helper Vite writes into the bundle |
 | web-ifc | 0.0.77 | MPL-2.0 | app.asar: out (bundled JavaScript) | 24 | used unmodified; web-ifc.wasm ships unpacked beside the archive; source: https://github.com/ThatOpen/engine_web-ifc/tree/0.77 |
 | xmlchars | 2.2.0 | MIT | exceljs's browser build | 5 | the copy installed here; the one in the build may be another version |
 | zod | 4.6.7 | MIT | app.asar: node_modules; app.asar: out (bundled JavaScript) | 5 |  |
@@ -475,7 +475,7 @@ Applies to:
     Copyright (c) 2011-2019 C2FO
 @fast-csv/parse 4.3.6 — LICENSE
     Copyright (c) 2011-2019 C2FO
-@rollup/plugin-commonjs bundled in vite 7.3.7 — vite's LICENSE.md, the section for the @rollup plugins it bundles
+@rollup/plugin-commonjs bundled in vite 7.3.8 — vite's LICENSE.md, the section for the @rollup plugins it bundles
     Copyright (c) 2019 RollupJS Plugin Contributors (https://github.com/rollup/plugins/graphs/contributors)
 asn1.js 5.4.1 — LICENSE in https://registry.npmjs.org/asn1.js/-/asn1.js-5.4.1.tgz
     Copyright (c) 2017 Fedor Indutny
@@ -576,7 +576,7 @@ util-deprecate 1.0.2 — LICENSE
     Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>
 uuid 11.1.1 — LICENSE.md
     Copyright (c) 2010-2020 Robert Kieffer and other contributors
-vite 7.3.7 — LICENSE.md, its "Vite core license" section
+vite 7.3.8 — LICENSE.md, its "Vite core license" section
     Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
 xmlchars 2.2.0 — LICENSE
     Copyright Louis-Dominique Dubeau and contributors to xmlchars

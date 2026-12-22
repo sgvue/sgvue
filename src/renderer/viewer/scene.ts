@@ -87,6 +87,9 @@ export const GROUND_VEIL_ORDER = 10
 /** The sun's offset from its target in the reference, before scaling (L49). */
 const SUN_OFFSET = new Vector3(-18, -25, 62)
 
+/** The screen's own pixel ratio, capped at 2 as the reference does. */
+export const pixelRatio = (): number => Math.min(window.devicePixelRatio || 1, 2)
+
 /** `radius / REFERENCE_RADIUS`, clamped so a single wall or a city block stays sane. */
 export const sceneScale = (bbox: Box3): number => {
   const r = bbox.isEmpty() ? REFERENCE_RADIUS : bbox.getSize(new Vector3()).length() / 2
@@ -148,7 +151,7 @@ export async function createRenderer(
     renderer.backend && (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
       ? 'WebGPU'
       : 'WebGL2'
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(pixelRatio())
   // The shadow toggle never touches shader state — that recompiles every node material and
   // stalls the tab. The map stays enabled and casters are dropped instead (L35–38).
   renderer.shadowMap.enabled = true

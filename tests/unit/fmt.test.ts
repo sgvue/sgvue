@@ -10,6 +10,7 @@ import {
   fixed2,
   fixed3,
   fmtV,
+  group3,
   mmPlain,
   mmTxt,
   mmv,
@@ -76,5 +77,16 @@ describe('fmt', () => {
     expect(fixed3(1234.5)).toBe('1234.500')
     expect(fixed3(1234.5)).not.toContain(THIN_SPACE)
     expect(fixed2(5.7649)).toBe('5.76')
+  })
+
+  it('puts no minus on a value that rounds to zero', () => {
+    for (const v of [-0, -1e-7]) {
+      expect(mmv(v)).toBe('0 mm')
+      expect(mmTxt(v)).toBe(`0${THIN_SPACE}mm`)
+      expect(mmPlain(v)).toBe('0')
+      for (const f of [f3, fixed3, group3]) expect(f(v)).toBe('0.000')
+    }
+    expect(mmPlain(-0.001)).toBe('-1')
+    expect(f3(-0.001)).toBe('-0.001')
   })
 })

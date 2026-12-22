@@ -57,7 +57,7 @@ export function attr(el: AttrElement, k: string): PropValue | undefined {
       return el.material
   }
   for (const ps of [el.psets, el.qto]) {
-    for (const p of Object.values(ps)) if (k in p) return p[k]
+    for (const p of Object.values(ps)) if (Object.hasOwn(p, k)) return p[k]
   }
   return undefined
 }

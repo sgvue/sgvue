@@ -1651,6 +1651,8 @@ describe('find_nearby', () => {
     expect(body.neighbours).toHaveLength(3)
     expect(body.count).toBeGreaterThan(3)
     expect(body.message).toContain('The 3 nearest are listed')
+    // The chip is labelled with the whole count, so it selects the whole count.
+    expect(turn.chips[0].ids).toHaveLength(body.count as number)
   })
 
   it('takes a short id list and keeps each neighbour once', async () => {

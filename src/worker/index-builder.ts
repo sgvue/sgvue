@@ -276,9 +276,12 @@ export function buildModelIndex(
     'IfcSpace'
   ])
 
+  // Each entity once: files that aggregate in a circle would otherwise grow the tree without end.
+  const placed = new Set<number>()
   const buildNode = (id: number, depth = 0): SpatialNode | null => {
     const row = line(id)
-    if (!row) return null
+    if (!row || placed.has(id)) return null
+    placed.add(id)
     const type = typeOf(id)
     const elevation = row.Elevation != null ? numberOf(row.Elevation) : null
     // `IfcSpatialStructureElement.CompositionType` — an enumeration, so `text()` reads it the
@@ -587,10 +590,14 @@ export function buildModelIndex(
     if ((i & 8191) === 0) stage('indexing properties', `${i.toLocaleString('en-US')} relations`, i / propRelIds.length)
     const rel = line(propRelIds[i])
     if (!rel) continue
-    // IFC4 allows a set of definitions here; 2X3 a single one.
-    const defIds = Array.isArray(rel.RelatingPropertyDefinition)
-      ? refs(rel.RelatingPropertyDefinition)
-      : [ref(rel.RelatingPropertyDefinition)]
+    // IFC4 allows a set of definitions here; 2X3 a single one. web-ifc hands an
+    // `IfcPropertySetDefinitionSet` over as a wrapped value holding bare express ids.
+    const def = rel.RelatingPropertyDefinition as { value?: unknown } | null
+    const defIds = Array.isArray(def)
+      ? refs(def)
+      : Array.isArray(def?.value)
+        ? def.value.map((d) => (typeof d === 'number' ? d : ref(d)))
+        : [ref(def)]
     for (const defId of defIds) {
       if (!defId) continue
       const set = resolve(defId)
@@ -638,7 +645,7 @@ export function buildModelIndex(
   }
 
   const systemsOf = new Map<number, { expressId: number; guid: string; type: string; name: string }[]>()
-  for (const relId of ids('IFCRELASSIGNSTOGROUP')) {
+  for (const relId of ids('IFCRELASSIGNSTOGROUP', true)) {
     const rel = line(relId)
     if (!rel) continue
     const groupId = ref(rel.RelatingGroup)
@@ -1254,7 +1261,11 @@ function readClassification(
   if (!row) return null
   // Schema-aware: IFC4 calls it `Identification`, IFC2X3 `ItemReference`.
   const identification = text(row.Identification) || text(row.ItemReference)
-  const sourceLine = src.line(modelID, ref(row.ReferencedSource))
+  // A reference may sit under another reference; the system is the `IfcClassification` at the top.
+  let sourceLine = src.line(modelID, ref(row.ReferencedSource))
+  for (let depth = 0; depth < 16 && ref(sourceLine?.ReferencedSource); depth++) {
+    sourceLine = src.line(modelID, ref(sourceLine?.ReferencedSource))
+  }
   const system = sourceLine ? text(sourceLine.Name) || text(sourceLine.Source) : ''
   const name = text(row.Name)
   const location = text(row.Location)
@@ -1391,13 +1402,10 @@ function axisSegment(
     const magnitude = numberOf(vector.Magnitude) ?? 1
     if (oc.length >= 2 && dc.length >= 2) {
       const start = pt(oc[0], oc[1])
-      return [
-        start,
-        [
-          start[0] + (numberOf(dc[0]) ?? 0) * magnitude * scale,
-          start[1] + (numberOf(dc[1]) ?? 0) * magnitude * scale
-        ]
-      ]
+      const [dx, dy] = [numberOf(dc[0]) ?? 0, numberOf(dc[1]) ?? 0]
+      // `IfcDirection` need not be a unit vector: only `Magnitude` is a length.
+      const length = (magnitude * scale) / (Math.hypot(dx, dy) || 1)
+      return [start, [start[0] + dx * length, start[1] + dy * length]]
     }
   }
   return null

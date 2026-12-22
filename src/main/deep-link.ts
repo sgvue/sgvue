@@ -43,10 +43,13 @@ let launch: string | null = null
  * reasons: it is the design's own path (`SGVue.dc.html:866` reads `[#&]s=` out of the hash at
  * mount), and it is race-free — `did-finish-load` can fire before React's first effect has
  * registered an IPC listener, and a link sent then is simply lost.
+ *
+ * 2026-12-22 — a link parked while there was no window counts as one too: on macOS `open-url`
+ * delivers the launch link before the window exists, so it was always sent the lossy way.
  */
 export function takeLaunchLink(): string | null {
-  const url = launch
-  launch = null
+  const url = pending ?? launch
+  launch = pending = null
   return url
 }
 
@@ -106,11 +109,17 @@ export function flushPendingLink(): void {
 /**
  * Wire the two OS paths and the dev hook. Safe to call before `whenReady` — `open-url` on
  * macOS fires early and must already have a listener, or the link is lost.
+ *
+ * `ensureWindow` opens the main window when there is none (macOS, every window closed), as
+ * `installProjectLaunch`'s does for a double-clicked project (2026-12-22): without it the link
+ * was parked and nothing happened until the Dock icon was clicked. Only once the app is ready;
+ * before that, the window `whenReady` opens takes the link.
  */
-export function installDeepLinks(): void {
+export function installDeepLinks(ensureWindow: () => void): void {
   app.on('open-url', (event, url) => {
     event.preventDefault()
     deliver(url)
+    if (app.isReady()) ensureWindow()
   })
   app.on('second-instance', (_event, argv) => {
     const url = linkFromArgv(argv)

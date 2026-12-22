@@ -284,3 +284,28 @@ describe('a fresh turn forgets the old conversation, even when refused early (20
     expect(said(requests.at(-1)!)).toContain('the old question')
   })
 })
+
+describe('the model schema outlives the session (2026-12-22)', () => {
+  const SCHEMA = { models: ['TWR-7'] }
+  const asked = (): string => JSON.stringify(requests.at(-1))
+
+  it('a new key, whose turn carries no schema, still tells the model what is loaded', async () => {
+    const reply = message([{ type: 'text', text: 'ok' }], 'end_turn')
+    script = [reply, reply]
+    const wc = window()
+    await start(wc, 't1', { schema: SCHEMA })
+    key = 'sk-ant-two'
+    await start(wc, 't2', { schema: undefined })
+    expect(asked()).toContain('TWR-7')
+  })
+
+  it('and so does the first turn after one refused for having no key', async () => {
+    script = [message([{ type: 'text', text: 'ok' }], 'end_turn')]
+    const wc = window()
+    key = ''
+    await start(wc, 't1', { schema: SCHEMA })
+    key = 'sk-ant-one'
+    await start(wc, 't2', { schema: undefined })
+    expect(asked()).toContain('TWR-7')
+  })
+})

@@ -186,6 +186,8 @@ interface Stage {
   settle(): void
   wheel(x: number, y: number, deltaY: number): void
   drag(x0: number, y0: number, x1: number, y1: number, shift?: boolean): void
+  /** A press the OS takes away, then a move with no button held. */
+  cancelledDrag(x0: number, y0: number, x1: number, y1: number): void
   click(x: number, y: number): void
   screen(p: Vector3): Vector2
   rayAt(x: number, y: number): Ray
@@ -268,6 +270,12 @@ function stage(): Stage {
       fire('pointerdown', { clientX: x0, clientY: y0, shiftKey: shift })
       fire('pointermove', { clientX: x1, clientY: y1, shiftKey: shift })
       fire('pointerup', { clientX: x1, clientY: y1, shiftKey: shift })
+      settle()
+    },
+    cancelledDrag: (x0, y0, x1, y1) => {
+      fire('pointerdown', { clientX: x0, clientY: y0 })
+      fire('pointercancel', {})
+      fire('pointermove', { clientX: x1, clientY: y1 })
       settle()
     },
     click: (x, y) => {
@@ -408,3 +416,9 @@ describe('the re-anchored orbit point (2026-11-15) — done line 4: a click re-a
   })
 })
 
+it('a press the OS cancels does not leave the view following the pointer', () => {
+  const s = stage()
+  const before = s.rig.getCamera()
+  s.cancelledDrag(600, 400, 700, 450)
+  expect(s.rig.getCamera()).toEqual(before)
+})

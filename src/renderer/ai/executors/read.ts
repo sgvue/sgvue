@@ -54,6 +54,7 @@ import { interfaceState } from './interface'
 import { viewpointsState } from './saved'
 import {
   CLASH_ROW_CAP,
+  COLOR_GROUP_CAP,
   QUERY_SAMPLE_CAP,
   SAMPLE_CAP,
   brief,
@@ -1135,7 +1136,13 @@ export const get_view_state: Executor = (_input, ctx) => {
       // Loaded models only: `modelVis` can still name one that has since been unloaded.
       modelsHidden: s.loaded.filter((k) => s.modelVis[k] === false),
       colorBy: s.colorBy
-        ? { property: s.colorBy.prop, groups: s.colorBy.groups.map((g) => ({ value: g.v, count: g.n })) }
+        ? {
+            property: s.colorBy.prop,
+            groups: s.colorBy.groups.slice(0, COLOR_GROUP_CAP).map((g) => ({ value: g.v, count: g.n })),
+            ...(s.colorBy.groups.length > COLOR_GROUP_CAP
+              ? { totalGroups: s.colorBy.groups.length, truncated: true }
+              : {})
+          }
         : null,
       selectedIds: s.selIds.slice(0, SAMPLE_CAP),
       units: s.units,
@@ -1346,7 +1353,7 @@ export const find_nearby: Executor = (input, ctx) => {
         ? `${PLAN_BOXES}, not solid geometry. A gap of 0 means the boxes touch or overlap.`
         : 'axis-aligned bounding boxes in the files’ own world coordinates — the union of each element’s placed part boxes, not solid geometry. A gap of 0 means the boxes touch or overlap.'
     },
-    ui: { chips: items.length ? [{ label: `${total} within ${distance} m`, ids: items.map((n) => n.el.id) }] : [] }
+    ui: { chips: items.length ? [{ label: `${total} within ${distance} m`, ids: found.map((n) => n.el.id) }] : [] }
   }
 }
 

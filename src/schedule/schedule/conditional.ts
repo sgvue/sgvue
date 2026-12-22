@@ -10,6 +10,10 @@ import { matchRule } from './compare';
 import type { Column, CondRule, ScheduleDef } from './def';
 import { boolOfText } from './format';
 
+/** A number without its thousands separators; any other text as it is. */
+const ungrouped = (s: string): string =>
+  (/^\s*-?\d{1,3}(,\d{3})+(\.\d+)?\s*$/.test(s) ? s.replace(/,/g, '') : s);
+
 /**
  * Does one rule fire on this cell's displayed text?
  *
@@ -25,6 +29,8 @@ function fires(col: Column, r: CondRule, text: string): boolean {
     const cell = boolOfText(text);
     const want = boolOfText(String(r.value ?? ''));
     if (cell !== null && want !== null) return r.op === '=' ? cell === want : cell !== want;
+    // "1,200" on screen equals a rule's 1200, as it already does for > and <.
+    return matchRule({ v: ungrouped(text) }, { field: col.field, op: r.op, value: ungrouped(String(r.value ?? '')) });
   }
   return matchRule({ v: text }, { field: col.field, op: r.op, value: r.value });
 }

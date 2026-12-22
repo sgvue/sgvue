@@ -412,7 +412,12 @@ export default function Sidebar(): React.JSX.Element {
    * `selectors/tree-keys.ts` decides; this only dispatches and moves the DOM focus. */
   const nodes = useMemo(() => treeNodes(groups), [groups])
   const [focusKey, setFocusKey] = useState<string | null>(null)
-  const roving = focusKey ?? nodes[0]?.key ?? ''
+  // A node that has gone — another tree mode, a search, an unload — hands it to the first one, or
+  // no row would be tabbable and the tree would drop out of the Tab order.
+  const roving = useMemo(
+    () => (nodes.find((n) => n.key === focusKey) ?? nodes[0])?.key ?? '',
+    [nodes, focusKey]
+  )
   /** Set by a key press, so a click never steals the focus back to an old row. */
   const wanted = useRef<string | null>(null)
 

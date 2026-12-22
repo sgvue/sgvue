@@ -76,7 +76,7 @@ import { createPartState } from './part-state'
 import type { ClipPlane, Picker } from './picking'
 import { createPicker } from './picking'
 import type { Backend, BackendPreference, SceneRig } from './scene'
-import { buildScene, createRenderer, glRendererName, sceneScale } from './scene'
+import { buildScene, createRenderer, glRendererName, pixelRatio, sceneScale } from './scene'
 import type { GridSegment, SectionConfig, SectionsConfig, SectionVisuals } from './section'
 import { createSection } from './section'
 import type { CutPlane, RGB } from './section-cut'
@@ -1302,6 +1302,8 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
   let dprQuery: MediaQueryList | null = null
   const onDpr = (): void => {
     armDpr()
+    renderer.setPixelRatio(pixelRatio())
+    cube?.refreshPixelRatio()
     invalidate()
   }
   function armDpr(): void {
@@ -1546,7 +1548,12 @@ export async function createViewer(options: ViewerOptions): Promise<Viewer> {
 
   /** The bookkeeping half of `removeModel`: the model's parts, edges and per-model entries. */
   function forget(modelKey: string): number[] {
+    // A fade holds records of its own: finishing it after its elements are gone would count them
+    // out of `seeThroughCount` a second time, and ghosted elements would vanish.
+    if (fadingBatch) finishFades()
     const dropped = store.removeModel(modelKey)
+    // Its slot, and so its ids, can go to the next model: a hover left behind would tint it.
+    if (hovered != null && !store.elements.has(hovered)) setHovered(null)
     edges.removeModel(modelKey)
     gridsByModel.delete(modelKey)
     storeysByModel.delete(modelKey)

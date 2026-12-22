@@ -229,6 +229,21 @@ describe('what ends a turn badly', () => {
     expect(errorOf(h.events).message).toContain('cut off')
   })
 
+  it('treats a full context window as cut off, and keeps no orphan tool_use', async () => {
+    const h = harness([msg([toolUse('u1', 'audit_model', {})], 'model_context_window_exceeded')])
+    await h.gateway.run(turn())
+    expect(errorOf(h.events).kind).toBe('max_tokens')
+    expect(h.gateway.transcriptLength).toBe(0)
+  })
+
+  it('keeps an empty reply as text, because the API refuses an empty message in the history', async () => {
+    const h = harness([msg([], 'end_turn'), msg([text('ok')], 'end_turn')])
+    await h.gateway.run(turn())
+    await h.gateway.run(turn({ turnId: 't2' }))
+    const kept = h.requests[1].messages.filter((m) => m.role === 'assistant')
+    expect(kept.map((m) => m.content)).toEqual([[{ type: 'text', text: 'Done.' }]])
+  })
+
   it('rolls the transcript back when aborted mid-tool, leaving no orphan tool_use', async () => {
     let gateway: AiGateway | null = null
     const h = harness(

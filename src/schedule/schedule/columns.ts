@@ -136,7 +136,7 @@ export function kindOf(store: ModelStore, def: ScheduleDef, field: FieldRef): Un
 export function kindsByHeading(store: ModelStore, def: ScheduleDef): Map<string, string> {
   const kinds = new Map(def.columns
     .filter((col) => col.field.kind === 'core' || col.field.kind === 'prop')
-    .map((col) => [headingOf(col, def).toLowerCase(), kindOf(store, def, col.field) as string]));
+    .map((col) => [nameKey(headingOf(col, def)), kindOf(store, def, col.field) as string]));
   // 2026-11-24 — a formula calculated value a formula may name, in the order they are worked
   // out: what its author declared it measures, else what its own formula works out to through
   // the chain — since 2026-11-25 (F4) also a dimension no unit kind names (`dimensionKey`), so a

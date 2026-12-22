@@ -48,6 +48,7 @@ import {
 import { Z_AXIS } from './camera'
 import type { Theme, ThemeName } from './materials'
 import { THEMES } from './materials'
+import { pixelRatio } from './scene'
 
 /** `viewer-core.js` L623, L628–635, L685. */
 export const CUBE_PX = 148
@@ -112,6 +113,8 @@ export interface ViewCube {
    * against the cube by ρ.
    */
   setPlanRotation(rad: number): void
+  /** The window moved to a display with another pixel ratio. */
+  refreshPixelRatio(): void
   dispose(): void
 }
 
@@ -139,7 +142,7 @@ export async function createViewCube(options: ViewCubeOptions): Promise<ViewCube
     forceWebGL: options.forceWebGL
   })
   await renderer.init()
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(pixelRatio())
   renderer.setSize(CUBE_PX, CUBE_PX, false)
   renderer.setClearColor(0x000000, 0)
 
@@ -377,6 +380,10 @@ export async function createViewCube(options: ViewCubeOptions): Promise<ViewCube
     setPlanRotation: (rad) => {
       planRho = rad
       group.rotation.z = rad
+    },
+
+    refreshPixelRatio: () => {
+      renderer.setPixelRatio(pixelRatio())
     },
 
     setCompass: (angleDeg) => {

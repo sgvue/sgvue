@@ -381,6 +381,15 @@ function laserAxes(rho: number): Record<LaserAxis, Vector3> {
   return { X: new Vector3(xx, xy, 0), Y: new Vector3(yx, yy, 0), Z: AXIS_VECTORS.Z }
 }
 
+/**
+ * A line is taken down with its geometry *and* itself: the renderer keeps a render state per
+ * object, and that state holds the vertex buffers (`docs/TRAPS.md`).
+ */
+const disposeLine = (o: Object3D): void => {
+  ;(o as { geometry?: BufferGeometry }).geometry?.dispose()
+  o.dispose()
+}
+
 export function createAnnotations(host: AnnotationHost): Annotations {
   const { overlay, materials } = host
   const group = new Group()
@@ -456,11 +465,11 @@ export function createAnnotations(host: AnnotationHost): Annotations {
   const clearGrids = (): void => {
     for (const r of gridRecs) {
       gridGroup.remove(r.line)
-      r.line.geometry.dispose()
+      disposeLine(r.line)
       for (const e of r.ends) {
         e.label.remove()
         gridGroup.remove(e.stem)
-        e.stem.geometry.dispose()
+        disposeLine(e.stem)
       }
     }
     gridRecs.length = 0
@@ -469,7 +478,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
     gridDims = []
     if (gridDimSegs) {
       gridGroup.remove(gridDimSegs)
-      gridDimSegs.geometry.dispose()
+      disposeLine(gridDimSegs)
       gridDimSegs = null
     }
   }
@@ -477,7 +486,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
   const clearLevels = (): void => {
     for (const l of levelLines) {
       levelGroup.remove(l)
-      l.geometry.dispose()
+      disposeLine(l)
     }
     levelLines.length = 0
     for (const l of levelLabels) l.remove()
@@ -933,8 +942,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
 
   const clearDims = (): void => {
     while (dimGroup.children.length) {
-      const c = dimGroup.children.pop() as Object3D & { geometry?: { dispose(): void } }
-      c.geometry?.dispose()
+      disposeLine(dimGroup.children.pop()!)
     }
     for (const l of dimLabels) l.remove()
     dimLabels = []
@@ -1205,7 +1213,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
       for (const m of measures) {
         for (const l of m.lines) {
           measGroup.remove(l)
-          l.geometry.dispose()
+          disposeLine(l)
         }
         for (const l of m.labels) l.remove()
       }
@@ -1229,7 +1237,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
       const m = measures[i]
       for (const l of m.lines) {
         measGroup.remove(l)
-        l.geometry.dispose()
+        disposeLine(l)
       }
       for (const l of m.labels) l.remove()
       measures.splice(i, 1)
@@ -1309,7 +1317,7 @@ export function createAnnotations(host: AnnotationHost): Annotations {
       clearGrids()
       clearLevels()
       for (const m of measures) {
-        for (const l of m.lines) l.geometry.dispose()
+        for (const l of m.lines) disposeLine(l)
         for (const l of m.labels) l.remove()
       }
       measures.length = 0

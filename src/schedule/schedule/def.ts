@@ -338,6 +338,11 @@ function cleanField(v: unknown): FieldRef | null {
   if (kind !== 'core' && kind !== 'prop' && kind !== 'formula') return null;
   // Own keys only: `in` also accepts names every object inherits (`constructor`, `toString`).
   if (kind === 'core' && !Object.hasOwn(CORE_LABELS, (v as { key?: string }).key ?? '')) return null;
+  if (kind === 'prop') {
+    const p = v as { pset?: unknown; prop?: unknown };
+    if (typeof p.pset !== 'string' || typeof p.prop !== 'string') return null;
+  }
+  if (kind === 'formula' && typeof (v as { id?: unknown }).id !== 'string') return null;
   return v as FieldRef;
 }
 
@@ -434,6 +439,10 @@ function cleanAppearance(v: unknown): Appearance {
 
 /** A `between` end saved empty (null from JSON, or a hole) loads as '', the empty box. */
 function cleanRange(f: FilterRule): FilterRule {
+  if (f.values !== undefined && !Array.isArray(f.values)) {
+    const { values: _dropped, ...rest } = f;
+    return rest;
+  }
   if (f.op !== 'between' || !Array.isArray(f.values)) return f;
   return { ...f, values: Array.from(f.values as (string | number | null)[], (v) => v ?? '') };
 }
@@ -474,10 +483,10 @@ export function parseScheduleDef(input: unknown): ScheduleDef {
       ? (o.calculated as unknown[]).map(cleanCalculated).filter((c): c is Calculated => c !== null)
       : undefined,
     filters: Array.isArray(o.filters)
-      ? (o.filters as FilterRule[]).filter((f) => f?.field && isOp(f.op)).slice(0, MAX_FILTERS).map(cleanRange) : [],
+      ? (o.filters as FilterRule[]).filter((f) => cleanField(f?.field) && isOp(f.op)).slice(0, MAX_FILTERS).map(cleanRange) : [],
     filterLogic: o.filterLogic === 'or' ? 'or' : 'and',
     sort: Array.isArray(o.sort)
-      ? (o.sort as SortLevel[]).filter((s) => s?.field).slice(0, MAX_SORT_LEVELS) : [],
+      ? (o.sort as SortLevel[]).filter((s) => cleanField(s?.field)).slice(0, MAX_SORT_LEVELS) : [],
     itemize: o.itemize !== false,
     ...(o.combine === 'sort' ? { combine: 'sort' as const } : {}),
     grandTotal: o.grandTotal === true,

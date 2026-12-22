@@ -12,6 +12,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /** The listeners `installDeepLinks()` registered, by event name. */
 const listeners = new Map<string, (...args: unknown[]) => void>()
+let ready = true
+/** How many times a link asked for a window to be opened when there was none. */
+const ensureWindow = vi.fn()
 
 /** A window the module can find, or none. */
 class FakeWindow {
@@ -47,12 +50,13 @@ class FakeWindow {
 
 vi.mock('electron', () => ({
   app: {
-    on: (event: string, fn: (...args: unknown[]) => void) => listeners.set(event, fn)
+    on: (event: string, fn: (...args: unknown[]) => void) => listeners.set(event, fn),
+    isReady: (): boolean => ready
   },
   dialog: {}
 }))
 
-const { flushPendingLink, installDeepLinks, launchHash, linkFromArgv } = await import(
+const { flushPendingLink, installDeepLinks, launchHash, linkFromArgv, takeLaunchLink } = await import(
   '../../src/main/deep-link'
 )
 const { setMainWindow } = await import('../../src/main/window')
@@ -74,7 +78,11 @@ beforeEach(() => {
   listeners.clear()
   useWindow()
   delete process.env.SGVUE_LINK
-  installDeepLinks()
+  ready = true
+  ensureWindow.mockClear()
+  // A link an earlier test left parked is not this one's.
+  takeLaunchLink()
+  installDeepLinks(ensureWindow)
 })
 
 describe('linkFromArgv', () => {
@@ -219,5 +227,28 @@ describe('a second launch', () => {
   it('does nothing, and throws nothing, when there is no window', () => {
     expect(() => secondInstance(['SGVue.exe'])).not.toThrow()
     expect(() => secondInstance(['SGVue.exe', LINK])).not.toThrow()
+  })
+})
+
+/** macOS `open-url` (2026-12-22): a link that finds no window is carried by the next one's hash. */
+describe('a link the OS delivers with no window open', () => {
+  const openUrl = (): void => listeners.get('open-url')!({ preventDefault: () => {} }, LINK)
+
+  it('opens a window when the app is running, and that window launches with the link', () => {
+    openUrl()
+    expect(ensureWindow).toHaveBeenCalledTimes(1)
+    expect(takeLaunchLink()).toBe(LINK)
+    // Taken once: the new window's own load has nothing left to send a second time.
+    const win = new FakeWindow()
+    useWindow(win)
+    flushPendingLink()
+    expect(win.sent).toEqual([])
+  })
+
+  it('before the app is ready, opens nothing: the first window takes it', () => {
+    ready = false
+    openUrl()
+    expect(ensureWindow).not.toHaveBeenCalled()
+    expect(takeLaunchLink()).toBe(LINK)
   })
 })
