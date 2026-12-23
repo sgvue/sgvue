@@ -219,6 +219,12 @@ design target goes to 200 MB files: a legitimate model would have tripped it.
 > installer was run silently over an installed 1.6.1: the install reads 1.7.0, is 396 MB, and
 > `settings.json` (with the encrypted API key) is byte-identical before and after. The Mac disk images
 > were not run.
+> **2026-12-23, version 1.7.1:** fixes only; requirements as 1.6.0. Built by `release.yml` from commit
+> `302b8fc`, tagged `v1.7.1`, each file's SHA-256 and build-provenance attestation verified with
+> `gh attestation verify` — `SGVue-1.7.1-setup.exe` 125 559 735 bytes, `SGVue-1.7.1-arm64.dmg`
+> 135 364 047 and `SGVue-1.7.1-x64.dmg` 142 484 794 — and published together on `sgvue/releases`.
+> The app unpacked from the Windows installer (398 MB) passed the packaged tests; the installer itself
+> and the Mac disk images were not run.
 
 ---
 

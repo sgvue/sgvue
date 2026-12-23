@@ -4,6 +4,18 @@
 > 2026-10-05) refer to the project's private history and do not resolve in this repository;
 > later ones do.
 
+## 2026-12-23 — SGVue 1.7.1 published: fixes only
+
+**Did.** Owner: *"Yes, build 1.7.1"*, then *"publish 1.7.1 to the releases page once the builds pass"*. Version, notes and
+changelog in `302b8fc`, tagged `v1.7.1`, on the branch `claude/e2e-tests-review-fixes-75444e` and not yet on `main`.
+Typecheck, lint, privacy, build and `npm test` (5 520 passed, 6 skipped) clean at 1.7.1, and six `smoke.spec.ts` tests;
+the full window run was on the same code numbered 1.7.0. `release.yml` built the three installers from that commit,
+started by hand (run 51240198673; the macOS job's first try got no runner, its second passed). Each file's attestation
+names `302b8fc`. The app unpacked from the CI-built Windows installer passed `packaged.spec.ts` (2 passed, 3 skipped).
+Uploaded to a draft, digests compared, then published: the update endpoint answers `v1.7.1` and the site says "You're
+up to date". **Not done:** neither installer was run as an install, and the Mac disk images were not opened; the
+site's "What is new" still describes 1.7.0.
+
 ## 2026-12-23 — the end-to-end suite reviewed: tests that proved nothing fixed, new paths covered, run in parts
 
 **Did.** Owner: *"Review e2e tests see if there is anything broken, inconsistent, uncovered, inefficient. Fixes them
@@ -186,22 +198,9 @@ schedule to `Predefined Type = DOOR` and dropped the 3 doors with no sub-type. `
 prompt line now say to schedule the whole class with no sub-type filter (`dfa5ccb`); re-run (`--variant=v7`) 3/3,
 $0.30, claude-sonnet-5-5.
 
-## 2026-11-16 — the e2e suite runs at a device pixel ratio of 1 on any display
-
-**Did.** `tests/e2e/helpers.ts` `launch()` passes `--force-device-scale-factor=1` (`E2E_SCALE_SWITCH`) and
-asserts `devicePixelRatio` is 1, so a scaled display fails once, by name, instead of as layout checks a pixel out.
-No check was changed. On Windows 11 at 125 %, the seven that failed (`smoke.spec.ts` :631, :919, :1625, :2068,
-:2224, :2531, :2640) pass; the whole suite, in two runs under the 600 s guard: `smoke.spec.ts` 32 passed, the
-other files 40 passed, 6 skipped. Typecheck and lint clean.
-
-**Then — the symlink unit tests.** `tests/unit/symlinks.ts` probes once whether the OS makes a symlink:
-off CI, where Windows without Developer Mode refuses (`EPERM`), the three checks that need one skip
-(`file-protocol.test.ts` ×2, `projects.test.ts` ×1, split out of the folder / 16 MiB test so those still run) and
-a notice goes to stderr; on CI a refusal fails the run. No check changed. Here: `npm test` 4 906 passed,
-7 skipped, 0 failed — `file-protocol.test.ts`'s other 20, which its `beforeAll` had stopped, run again.
-
 ## Earlier work
 
+- **2026-11-16** — the e2e suite runs at a device pixel ratio of 1 on any display; the symlink unit tests skip, with a notice, where Windows refuses a symlink off CI
 - **2026-11-16** — SGVue 1.6.1 published: the camera fix, checked in a window
 - **2026-11-12** — SGVue 1.6.0 published; `CLAUDE.md` slimmed and the system spec brought up to date
 - **2026-11-12** — SGVue 1.6.0 prepared: everything since 1.5.0, checked in a window
