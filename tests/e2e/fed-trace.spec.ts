@@ -109,15 +109,22 @@ interface Layout {
   stage: number[]
   line: number[]
   caption: number[]
+  /** What the caption says. */
+  text: string
   /** Pairs that intersect, by name. */
   meets: string[]
   /** What is under the middle of each piece: must not be the piece. */
   under: string[]
 }
 
-/** Where the two pieces stand, what they meet, and what a pointer over them would reach. */
-const layout = (): Promise<Layout> =>
-  page.evaluate(() => {
+/**
+ * Where the two pieces stand, what they meet, and what a pointer over them would reach — once the
+ * caption reads `says`, when that is given. The page itself looks, every frame, and measures in
+ * the frame it finds: the joined caption is held for 900 ms, and a look from out here, which can
+ * come a second after the last, could miss it on a slow machine.
+ */
+const layout = async (says = /(?:)/): Promise<Layout> => {
+  const found = await page.waitForFunction((says) => {
     const box = (el: Element | null | undefined): number[] => {
       if (!el) return []
       const r = el.getBoundingClientRect()
@@ -126,6 +133,8 @@ const layout = (): Promise<Layout> =>
     const q = (s: string): Element | null => document.querySelector(s)
     const line = q('[data-role="fedline"]')
     const caption = q('[data-role="fedcaption"]')
+    const text = caption?.textContent ?? ''
+    if (!new RegExp(says).test(text)) return null
     const ask = [...document.querySelectorAll('[data-role="bottomrow"] button')].find((b) => /Ask Vee/.test(b.textContent || ''))
     const others: Record<string, Element | null | undefined> = {
       toolbar: q('[data-role="toolbar"]'),
@@ -147,8 +156,10 @@ const layout = (): Promise<Layout> =>
       const at = document.elementFromPoint(b[0] + b[2] / 2, b[1] + b[3] / 2)
       if (at && piece.contains(at)) under.push(name)
     }
-    return { stage: box(q('[data-role="stage"]')), line: box(line), caption: box(caption), meets, under }
-  })
+    return { stage: box(q('[data-role="stage"]')), line: box(line), caption: box(caption), text, meets, under }
+  }, says.source, { timeout: 60_000 })
+  return (await found.jsonValue())!
+}
 
 /** One file added to the open viewer: the stages it showed, and how it ended. */
 async function addModel(path: string, name: string, shots: string): Promise<{ rec: Recorded; added: number }> {
@@ -171,12 +182,10 @@ async function addModel(path: string, name: string, shots: string): Promise<{ re
   expect(mid.meets, 'while loading').toEqual([])
   expect(mid.under, 'pointer events').toEqual([])
 
-  await expect(page.locator(CAPTION)).toHaveText(/^\+[\d ]+ elements?$/, { timeout: 60_000 })
-  const end = await layout()
+  const end = await layout(/^\+[\d ]+ elements?$/)
   await shot(`${shots}-joined`)
   expect(end.meets, 'joined').toEqual([])
-  const text = (await page.locator(CAPTION).textContent()) ?? ''
-  const added = Number(text.replace(/[^\d]/g, ''))
+  const added = Number(end.text.replace(/[^\d]/g, ''))
 
   // Removed, not hidden — and within the hold and the exit.
   await expect(page.locator(CAPTION)).toHaveCount(0, { timeout: 5_000 })
