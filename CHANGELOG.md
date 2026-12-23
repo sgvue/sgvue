@@ -8,6 +8,8 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-23
+
 ### Fixed
 
 - **A damaged or cut-off IFC no longer breaks the files opened after it.** It could use up the
@@ -544,6 +546,7 @@ assistant, and the accessibility, performance and packaging pass. It was not pub
 releases page.
 
 [Unreleased]: https://github.com/sgvue/sgvue/commits/main
+[1.7.1]: https://github.com/sgvue/releases/releases/tag/v1.7.1
 [1.7.0]: https://github.com/sgvue/releases/releases/tag/v1.7.0
 [1.6.1]: https://github.com/sgvue/releases/releases/tag/v1.6.1
 [1.6.0]: https://github.com/sgvue/releases/releases/tag/v1.6.0

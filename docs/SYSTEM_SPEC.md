@@ -9,8 +9,8 @@ Every section carries a **Status** line. Phase 0 is the scaffold, so most sectio
 the agreed design and say plainly which parts are not built yet. The document is updated at
 the end of every phase.
 
-- Version: 1.7.0 · all ten phases built (`docs/releases/1.7.0.md` is what changed since 1.6.1)
-- Last updated: 2026-11-12
+- Version: 1.7.1 · all ten phases built (`docs/releases/1.7.1.md` is what changed since 1.7.0)
+- Last updated: 2026-12-23
 - Specification of record for everything visible: `design-reference/design/SGVue.dc.html`
   and `design-reference/design/viewer-core.js`
 
