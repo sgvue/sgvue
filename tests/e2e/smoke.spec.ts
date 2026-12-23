@@ -10,12 +10,14 @@
  * files `main/sessions.ts` writes.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { appendFile, copyFile, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ABOUT_STORY, SITE_URL } from '../../src/main/about'
 import { spotGridHtml } from '../../src/shared/annotate'
 import { signedF3 } from '../../src/shared/fmt'
+import { linkFor, type SessionPayload } from '../../src/shared/session-codec'
 import { BOTTOM_GAP, HINT_MIN } from '../../src/renderer/state/selectors/lanes'
 import {
   actionText,
@@ -33,7 +35,13 @@ import {
   statusText,
   TINY,
   veeIsOpen,
-  veeWindow
+  veeWindow,
+  removeDir,
+  DEMO,
+  E2E_KEY,
+  openPreferences,
+  sessionModels,
+  answerOpenWith
 } from './helpers'
 
 let dir = ''
@@ -43,8 +51,14 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
+
+/** A second profile for the same test, inside `dir`, so it goes with it. */
+const freshProfile = (): Promise<string> => mkdtemp(join(dir, 'fresh-'))
+
+/** The app's own link for a session read off the disk, or for a cut-down stand-in for one. */
+const link = (payload: Record<string, unknown>): string => linkFor(payload as unknown as SessionPayload)
 
 test('opens on the landing page, under the production CSP, with the pinned preload API', async () => {
   const { app, page } = await launch(dir)
@@ -154,7 +168,7 @@ test('opens on the landing page, under the production CSP, with the pinned prelo
   }
 })
 
-test('opens the fixture through the real pipeline and reaches the viewer', async () => {
+test('opens the fixture through the real pipeline, reaches the viewer, and filters it by rule', async () => {
   const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: TINY })
   try {
     await page.getByText(DROP_COPY).click()
@@ -184,20 +198,35 @@ test('opens the fixture through the real pipeline and reaches the viewer', async
     await expect(side.getByText('tiny.ifc')).toBeVisible()
 
     // The session is written, with the file's path and hash.
-    await expect
-      .poll(async () => {
-        try {
-          return (await readSession(dir)).payload.models
-        } catch {
-          return null
-        }
-      }, { timeout: 20_000 })
-      .toEqual(['tiny'])
+    await expect.poll(sessionModels(dir), { timeout: 20_000 }).toEqual(['tiny'])
     const { payload } = await readSession(dir)
     const files = payload.files as { path: string; name: string; sha256: string }[]
     expect(files).toHaveLength(1)
     expect(files[0].name).toBe('tiny.ifc')
     expect(files[0].sha256).toMatch(/^[0-9a-f]{64}$/)
+
+    // The Filter card, on the same model: a step that isolates the walls, switched off, switched
+    // on again and removed — each by what the status bar counts as visible.
+    const visible = page.locator('[data-role="statusbar"] span[title="visible / total elements"]')
+    await page.locator('button[data-tip="Filter elements by parameter"]').click()
+    await page.getByRole('button', { name: '+ add filter step', exact: true }).click()
+    // The rule row: the one place on the page with a "Remove rule" button.
+    const rule = page.locator('div:has(> button[title="Remove rule"])')
+    await expect(rule).toHaveCount(1)
+    await rule.locator('select').first().selectOption('IfcEntity')
+    await rule.locator('select').nth(1).selectOption('=')
+    await rule.locator('input').fill('IfcWall')
+    await expect(page.getByText('4 of 6 match', { exact: true })).toBeVisible()
+    await expect(visible).toHaveText('4 / 6')
+    const eye = page.locator('button[title="Enable / disable this step"]')
+    await eye.click()
+    await expect(visible).toHaveText('6 / 6')
+    await eye.click()
+    await expect(visible).toHaveText('4 / 6')
+    await page.locator('button[title="Remove step"]').click()
+    await expect(eye).toHaveCount(0)
+    await expect(rule).toHaveCount(0)
+    await expect(visible).toHaveText('6 / 6')
   } finally {
     await app.close()
   }
@@ -260,39 +289,39 @@ const watchBanner = (page: Page): Promise<void> =>
       const text = document.querySelector('[data-role="landing"]')?.textContent || ''
       const m = /Could not open that model[^.]*\.|already loading[^"]*"[^"]*"/.exec(text)
       if (m && !w.__banner) w.__banner = m[0]
-      requestAnimationFrame(look)
     }
+    // Told of every change, not once a frame: a covered window draws no frames.
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true })
     look()
   })
 const bannerSeen = (page: Page): Promise<string> =>
   page.evaluate(() => (window as unknown as { __banner: string }).__banner)
 
-const sessionModels = (userData: string) => async (): Promise<unknown> => {
-  try {
-    return (await readSession(userData)).payload.models
-  } catch {
-    return null
-  }
-}
-
 test('on the landing page a second pick mid-load replaces the first, with no warning', async () => {
-  const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: TINY })
-  try {
-    await watchBanner(page)
-    const landing = page.locator('[data-role="landing"]')
-    await page.getByText(DROP_COPY).click()
-    // Mid-load: the row is up and still on a stage.
-    await expect(landing.getByText(/reading file|parsing entities|building geometry/)).toBeVisible()
-    // The same file again — before 2026-09-24, `already loading "tiny"`.
-    await page.getByText(DROP_COPY).click()
+  // The same file again: one model, under its own name — not `tiny` and `tiny (2)`; before
+  // 2026-09-24, `already loading "tiny"`. Then another file: it alone is loaded, so a second pick
+  // that was ignored shows.
+  for (const [second, model, count] of [
+    [TINY, 'tiny', '6 / 6'],
+    [HIGH_FIRST, 'high-first', '5 / 5']
+  ]) {
+    const { app, page } = await launch(join(dir, model), { SGVUE_OPEN_PATHS: TINY })
+    try {
+      await watchBanner(page)
+      const landing = page.locator('[data-role="landing"]')
+      await page.getByText(DROP_COPY).click()
+      // Mid-load: the row is up and still on a stage.
+      await expect(landing.getByText(/reading file|parsing entities|building geometry/)).toBeVisible()
+      await answerOpenWith(app, second)
+      await page.getByText(DROP_COPY).click()
 
-    await expect(landing).toHaveCount(0, { timeout: 60_000 })
-    expect(await bannerSeen(page)).toBe('')
-    await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('6 / 6')
-    // One model, under its own name — not `tiny` and `tiny (2)`.
-    await expect.poll(sessionModels(dir), { timeout: 20_000 }).toEqual(['tiny'])
-  } finally {
-    await app.close()
+      await expect(landing).toHaveCount(0, { timeout: 60_000 })
+      expect(await bannerSeen(page)).toBe('')
+      await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain(count)
+      await expect.poll(sessionModels(join(dir, model)), { timeout: 20_000 }).toEqual([model])
+    } finally {
+      await app.close()
+    }
   }
 })
 
@@ -416,9 +445,10 @@ test('after boot, the same file again asks first: Replace leaves one model, Canc
   }
 })
 
-test('a share link reopens the same view, and a broken one is refused by name', async () => {
+test('a share link reopens the same view, at launch and while the app runs; a broken one is refused by name', async () => {
   // ── build a link from a real session ──
-  let link = ''
+  let shared = ''
+  let sent: Record<string, unknown> = {}
   {
     const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: TINY })
     try {
@@ -437,13 +467,8 @@ test('a share link reopens the same view, and a broken one is refused by name', 
         }, { timeout: 20_000 })
         .toMatchObject({ 'Level 2': false })
       const { payload } = await readSession(dir)
-      link =
-        'sgvue://s=' +
-        Buffer.from(JSON.stringify(payload), 'utf8')
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '')
+      sent = payload
+      shared = link(payload)
     } finally {
       await app.close()
     }
@@ -451,39 +476,63 @@ test('a share link reopens the same view, and a broken one is refused by name', 
 
   // ── a fresh profile: the link alone reopens the view ──
   {
-    const fresh = await mkdtemp(join(tmpdir(), 'sgvue-e2e-link-'))
-    const { app, page } = await launch(fresh, { SGVUE_LINK: link })
+    const fresh = await freshProfile()
+    const { app, page } = await launch(fresh, { SGVUE_LINK: shared })
     try {
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
       await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('3 / 6')
+
+      // A link clicked while the app runs: Windows starts a second process, and the lock hands its
+      // arguments to this one (`main/deep-link.ts`). Its model joins the open one, with its view:
+      // two storeys hidden, three elements of the one model and four of the other's five.
+      const second = (url: string): Promise<boolean> =>
+        app.evaluate(({ app: electronApp }, arg) => electronApp.emit('second-instance', {}, ['SGVue.exe', arg], ''), url)
+      const shares = (name: string, path: string, sha256: string, storeyVis: Record<string, boolean>): string =>
+        link({
+          ...sent,
+          models: [name],
+          files: [{ key: name, path, name: `${name}.ifc`, sha256 }],
+          uploadNames: { [name]: `${name}.ifc` },
+          storeyVis
+        })
+      const side = page.locator('aside')
+      const models = side.locator('div.hv-step', { has: page.locator('button[title="Unload model"]') })
+      const hash = createHash('sha256').update(await readFile(HIGH_FIRST)).digest('hex')
+      await second(shares('high-first', HIGH_FIRST, hash, { 'Level 2': false, Roof: false }))
+      await expect(side.getByText('high-first.ifc', { exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('7 / 11')
+      // The open model keeps its own file name beside the link's.
+      await expect(models).toHaveText([/tiny\.ifc/, /high-first\.ifc/])
+
+      // A link to a file changed since: the designed row says so, and the open models stay as they are.
+      const changed = join(dir, 'changed.ifc')
+      await copyFile(TINY, changed)
+      await appendFile(changed, '\n')
+      const before = (sent.files as { sha256: string }[])[0].sha256
+      await second(shares('changed', changed, before, {}))
+      await expect(side.getByText('Shared link', { exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect(
+        side.getByText('changed.ifc has changed since the session was saved. Open it again to review the new version.')
+      ).toBeVisible()
+      await expect(models).toHaveText([/tiny\.ifc/, /high-first\.ifc/])
+      await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('7 / 11')
+      await expect(page.locator('[data-role="landing"]')).toHaveCount(0)
     } finally {
       await app.close()
-      await rm(fresh, { recursive: true, force: true })
     }
   }
 
   // ── a link naming a file that is not there stays on the landing page and says which ──
   {
-    const fresh = await mkdtemp(join(tmpdir(), 'sgvue-e2e-bad-'))
-    const broken = JSON.parse(
-      Buffer.from(link.slice('sgvue://s='.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
-    )
-    broken.files = [{ key: 'tiny', path: '/nowhere/moved.ifc', name: 'moved.ifc', sha256: 'x' }]
-    const badLink =
-      'sgvue://s=' +
-      Buffer.from(JSON.stringify(broken), 'utf8')
-        .toString('base64')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/, '')
-    const { app, page } = await launch(fresh, { SGVUE_LINK: badLink })
+    const fresh = await freshProfile()
+    const files = [{ key: 'tiny', path: '/nowhere/moved.ifc', name: 'moved.ifc', sha256: 'x' }]
+    const { app, page } = await launch(fresh, { SGVUE_LINK: link({ ...sent, files }) })
     try {
       await expect(page.locator('[data-role="landing"]')).toBeVisible()
       await expect(page.getByText(/moved\.ifc/)).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('dismiss')).toBeVisible()
     } finally {
       await app.close()
-      await rm(fresh, { recursive: true, force: true })
     }
   }
 })
@@ -493,35 +542,22 @@ test('a share link reopens the same view, and a broken one is refused by name', 
  *
  * `#backend=webgpu` is a dev-build measurement switch (`App.tsx`), and WebGPU on a real model
  * is the path that kernel-panicked the development Mac (`CLAUDE.md` Decisions, 2026-09-17) —
- * so a link someone is handed must not be able to choose it. Both halves are asserted here at
- * once: main drops everything after the payload (`deep-link.ts`'s `launchHash`), and a shipped
- * renderer ignores the hash switch anyway. The model still loads, on WebGL2.
+ * so a link someone is handed must not be able to choose it. Two things stop it, and either alone
+ * would: main drops everything after the payload (`deep-link.ts`'s `launchHash`), and a shipped
+ * renderer ignores the hash switch. So this holds the outcome — the model still loads, on WebGL2 —
+ * and `tests/unit/deep-link.test.ts` holds main's half by itself.
  */
 test('a launch link with &backend=webgpu still opens on WebGL2', async () => {
   // ── build a link from a real session, exactly as the share-link test does ──
-  let link = ''
+  let shared = ''
   {
     const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: TINY })
     try {
       await page.getByText(DROP_COPY).click()
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
-      await expect
-        .poll(async () => {
-          try {
-            return (await readSession(dir)).payload.models
-          } catch {
-            return null
-          }
-        }, { timeout: 20_000 })
-        .toEqual(['tiny'])
+      await expect.poll(sessionModels(dir), { timeout: 20_000 }).toEqual(['tiny'])
       const { payload } = await readSession(dir)
-      link =
-        'sgvue://s=' +
-        Buffer.from(JSON.stringify(payload), 'utf8')
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '')
+      shared = link(payload)
     } finally {
       await app.close()
     }
@@ -529,8 +565,8 @@ test('a launch link with &backend=webgpu still opens on WebGL2', async () => {
 
   // ── a fresh profile: the same link, with a backend switch appended to it ──
   {
-    const fresh = await mkdtemp(join(tmpdir(), 'sgvue-e2e-backend-'))
-    const { app, page } = await launch(fresh, { SGVUE_LINK: `${link}&backend=webgpu` })
+    const fresh = await freshProfile()
+    const { app, page } = await launch(fresh, { SGVUE_LINK: `${shared}&backend=webgpu` })
     try {
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
       await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('6 / 6')
@@ -539,7 +575,6 @@ test('a launch link with &backend=webgpu still opens on WebGL2', async () => {
       expect(status).not.toContain('WebGPU')
     } finally {
       await app.close()
-      await rm(fresh, { recursive: true, force: true })
     }
   }
 })
@@ -568,12 +603,7 @@ test('Preferences opens from the native menu, and a keyless turn fails cleanly',
 
     // 2 — clicking it opens the dialog, built from the design tokens, with the privacy note.
     await expect(page.locator('[data-role="prefs"]')).toHaveCount(0)
-    await app.evaluate(({ Menu }) => {
-      const menu = Menu.getApplicationMenu()!
-      for (const top of menu.items) {
-        for (const sub of top.submenu?.items ?? []) if (sub.label === 'Preferences…') sub.click()
-      }
-    })
+    await openPreferences(app)
     const prefs = page.locator('[data-role="prefs"]')
     await expect(prefs).toBeVisible()
     await expect(
@@ -609,6 +639,42 @@ test('Preferences opens from the native menu, and a keyless turn fails cleanly',
     // 5 — the scrim closes it, and nothing designed gained a control.
     await page.locator('[data-role="prefs-scrim"]').click({ position: { x: 5, y: 5 } })
     await expect(prefs).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+/**
+ * A key saved in Preferences, end to end: encrypted by the operating system, never written as it
+ * was typed, and forgotten again. The key is a made-up word and no turn is sent. Windows only: on a
+ * Mac the first use of the Keychain can put up the system's own prompt, which nothing here answers.
+ */
+test('an API key saved in Preferences is stored encrypted, and Forget clears it (Windows)', async () => {
+  test.skip(process.platform !== 'win32', 'the macOS Keychain can prompt')
+  const { app, page } = await launch(dir, { ANTHROPIC_API_KEY: '' })
+  const settingsFile = (): Promise<string> => readFile(join(dir, 'settings.json'), 'utf8')
+  try {
+    await openPreferences(app)
+    const prefs = page.locator('[data-role="prefs"]')
+    const field = prefs.locator('input[type="password"]')
+    await expect(prefs.getByText('Not set. The assistant is unavailable until one is.')).toBeVisible()
+    await field.fill(E2E_KEY)
+    await prefs.getByRole('button', { name: 'Save', exact: true }).click()
+
+    await expect(prefs.locator('[data-role="prefs-note"]')).toHaveText('Key saved.')
+    await expect(prefs.getByText('Stored, encrypted by the operating system. It is never shown again.')).toBeVisible()
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('placeholder', 'A key is stored')
+    const stored = await settingsFile()
+    expect(stored).not.toContain(E2E_KEY)
+    const { apiKeyEnc } = JSON.parse(stored) as { apiKeyEnc: string }
+    expect(apiKeyEnc.length).toBeGreaterThan(0)
+    // Not merely written in base64 either.
+    expect(Buffer.from(apiKeyEnc, 'base64').toString('latin1')).not.toContain(E2E_KEY)
+
+    await prefs.getByRole('button', { name: 'Forget', exact: true }).click()
+    await expect(prefs.getByText('Not set. The assistant is unavailable until one is.')).toBeVisible()
+    expect(JSON.parse(await settingsFile())).not.toHaveProperty('apiKeyEnc')
   } finally {
     await app.close()
   }
@@ -764,7 +830,7 @@ test('the assistant panel opens from its pill, seeds the audit, and is not ready
     // are held, so no turn leaves the machine.
     await app.evaluate((_electron, key) => {
       process.env.ANTHROPIC_API_KEY = key
-    }, 'e2e-stand-in-not-an-api-key')
+    }, E2E_KEY)
     await holdTurns(app)
     await pill.click()
     await expect.poll(() => veeIsOpen(app)).toBe(false)
@@ -860,8 +926,9 @@ test('Help › About carries the name, the version and the story', async () => {
       for (const top of Menu.getApplicationMenu()!.items) {
         for (const sub of top.submenu?.items ?? []) if (sub.label === 'About SGVue') sub.click()
       }
-      // Off macOS the box waits for the GPU process to name the adapter (2026-09-25).
-      for (let i = 0; i < 40 && !seen.length; i++) await new Promise((r) => setTimeout(r, 50))
+      // Off macOS the box waits for the GPU process to name the adapter (2026-09-25), which a cold
+      // driver can take seconds over: up to 20 s, leaving on the answer.
+      for (let i = 0; i < 400 && !seen.length; i++) await new Promise((r) => setTimeout(r, 50))
       return { seen, electron: process.versions.electron }
     })
     expect(shown.seen).toHaveLength(1)
@@ -1017,9 +1084,10 @@ test('the landing page shows an update notice with a link when a newer version i
     }
   }
 
-  // ── nothing newer (the same version, an older one, no answer at all): no notice ──
-  for (const latest of [pkgVersion, '0.0.1', '']) {
-    const { app, page } = await launch(dir, { SGVUE_UPDATE_LATEST: latest })
+  // ── nothing newer: no notice. (An older version and no answer at all are the same `null` to the
+  //    page; `tests/unit/updates.test.ts` has each of them.) ──
+  {
+    const { app, page } = await launch(dir, { SGVUE_UPDATE_LATEST: pkgVersion })
     try {
       await expect(page.locator('[data-role="landing"]')).toBeVisible()
       // The answer is in, and it is "no" — not merely not here yet.
@@ -1032,15 +1100,8 @@ test('the landing page shows an update notice with a link when a newer version i
 
   // ── with the warning banner up as well, the update notice is the first of the two ──
   {
-    const broken = Buffer.from(
-      JSON.stringify({ models: ['gone'], files: [{ key: 'gone', path: '/nowhere/gone.ifc', name: 'gone.ifc', sha256: 'x' }] }),
-      'utf8'
-    )
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
-    const { app, page } = await launch(dir, { SGVUE_UPDATE_LATEST: '99.0.0', SGVUE_LINK: `sgvue://s=${broken}` })
+    const gone = { models: ['gone'], files: [{ key: 'gone', path: '/nowhere/gone.ifc', name: 'gone.ifc', sha256: 'x' }] }
+    const { app, page } = await launch(dir, { SGVUE_UPDATE_LATEST: '99.0.0', SGVUE_LINK: link(gone) })
     try {
       const notice = page.locator(NOTICE)
       const dismiss = page.locator('[data-role="landing"]').getByText('dismiss', { exact: true })
@@ -1249,8 +1310,6 @@ test('the ground stands at the file’s zero, not at the height of the first par
 })
 
 /* ── 2026-09-24, owner-requested: the demo building, renaming a viewpoint, class colours ── */
-
-const DEMO = 'try the demo building →'
 
 async function openDemo(page: Page): Promise<void> {
   await page.getByRole('button', { name: DEMO }).click()
@@ -1663,23 +1722,22 @@ test('a section outlines what it cuts in its model\'s colour; hide, preview, cle
     const vp = (await page.locator('[data-role="viewport"]').boundingBox())!
     // Right of the Section card (12 + 300 px), clear of the toolbar, the cube and the status bar.
     const clip = { x: vp.x + 330, y: vp.y + 64, width: vp.width - 500, height: vp.height - 124 }
-    const count = async (hex: number): Promise<number> => {
+    /** One capture, both colours counted in it: STR's outline and the light accent, ARC's. */
+    const count = async (): Promise<{ str: number; accent: number }> => {
       await overlay.evaluate((e) => (e.style.visibility = 'hidden'))
       const shot = await settledShot(page, 800, clip)
       await overlay.evaluate((e) => (e.style.visibility = ''))
-      return pixelsOf(page, shot, hex)
+      return { str: await pixelsOf(page, shot, str), accent: await pixelsOf(page, shot, LIGHT_ACCENT) }
     }
 
-    const none = await count(str)
-    const noneAccent = await count(LIGHT_ACCENT)
+    const { str: none, accent: noneAccent } = await count()
     await page.locator('button[data-tip="Section from gridline / level"]').click()
     await page.getByRole('button', { name: 'C', exact: true }).click()
     // Grid C cut, the camera square to the plane: an elevation, outlined.
-    const cut = await count(str)
+    const { str: cut, accent: arc } = await count()
     expect(cut).toBeGreaterThan(1000)
     expect(none).toBeLessThan(cut / 50)
     // ARC's grey row: its outline is the accent.
-    const arc = await count(LIGHT_ACCENT)
     expect(arc).toBeGreaterThan(100)
     expect(noneAccent).toBeLessThan(arc / 20)
 
@@ -1689,30 +1747,31 @@ test('a section outlines what it cuts in its model\'s colour; hide, preview, cle
     const eye = page.locator('aside button[title="Show / hide"]')
     await expect(eye).toHaveCount(1)
     await eye.click()
-    const hidden = await count(str)
+    const { str: hidden } = await count()
     expect(hidden).toBeLessThan(cut * 0.97)
     await eye.click()
-    expect(Math.abs((await count(str)) - cut)).toBeLessThan(cut / 50)
+    expect(Math.abs((await count()).str - cut)).toBeLessThan(cut / 50)
 
     // Preview (`cut` off): the plane is shown, nothing is cut, nothing is outlined. The card has
     // two planes since 2026-10-01, each with its own controls; these are the gridline plane's.
     const gridBlock = page.getByRole('group', { name: 'Along a gridline' })
     const cutBtn = gridBlock.getByRole('button', { name: 'cut', exact: true })
     await cutBtn.click()
-    expect(await count(str)).toBeLessThan(cut / 50)
+    expect((await count()).str).toBeLessThan(cut / 50)
     await cutBtn.click()
-    expect(Math.abs((await count(str)) - cut)).toBeLessThan(cut / 50)
+    expect(Math.abs((await count()).str - cut)).toBeLessThan(cut / 50)
 
     // The theme: STR's row and outline keep their colour; ARC's accent outline follows the theme
     // — the light accent is no longer drawn, and in the dark theme ARC's accent is STR's `MC[1]`.
     await toggleTheme('dark')
     expect(await rowSwatchOf(page, STR_FILE)).toBe(str)
-    expect(await count(str)).toBeGreaterThan(cut / 2)
-    expect(await count(LIGHT_ACCENT)).toBeLessThan(arc / 20)
+    const dark = await count()
+    expect(dark.str).toBeGreaterThan(cut / 2)
+    expect(dark.accent).toBeLessThan(arc / 20)
 
     // Cleared: gone.
     await gridBlock.getByRole('button', { name: 'Clear', exact: true }).click()
-    expect(await count(str)).toBeLessThan(cut / 50)
+    expect((await count()).str).toBeLessThan(cut / 50)
   } finally {
     await app.close()
   }
@@ -1760,7 +1819,7 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
     const vp = (await page.locator('[data-role="viewport"]').boundingBox())!
     const clip = { x: vp.x + 330, y: vp.y + 64, width: vp.width - 500, height: vp.height - 124 }
     /** Pixels of STR's cut outline: the one thing drawn in its row's exact colour on the canvas. */
-    const accent = async (): Promise<number> => {
+    const outlined = async (): Promise<number> => {
       await overlay.evaluate((e) => (e.style.visibility = 'hidden'))
       const shot = await settledShot(page, 800, clip)
       await overlay.evaluate((e) => (e.style.visibility = ''))
@@ -1845,7 +1904,7 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
     await grid.button('C').click()
     expect(await grid.summary()).toBe('offset mm · grid C · cut')
     expect(await level.summary()).toBe('offset mm · no section')
-    const one = await accent()
+    const one = await outlined()
     expect(one).toBeGreaterThan(1000)
 
     await level.button('L2').click()
@@ -1863,8 +1922,8 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
         },
         section: { kind: 'grid', name: 'C', offset: 0, flip: false, cut: true }
       })
-    // Both planes are outlined where they cut, in the accent.
-    const two = await accent()
+    // Both planes are outlined where they cut, in STR's row colour.
+    const two = await outlined()
     expect(two).toBeGreaterThan(1000)
 
     // ── one offset moves, the other does not ──
@@ -1912,7 +1971,7 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
         section: { kind: 'grid', name: 'C', offset: -250, flip: true, cut: true }
       })
     // The gridline cut is still drawn — seen edge-on here, from the level plane's plan view.
-    expect(await accent()).toBeGreaterThan(100)
+    expect(await outlined()).toBeGreaterThan(100)
 
     // ── Clear all: both gone, the model whole, the old key back to "none" ──
     await level.button('L3').click()
@@ -1928,7 +1987,7 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
         sections: { grid: NONE, level: NONE },
         section: { kind: null, name: '', offset: 0, flip: false, cut: false }
       })
-    expect(await accent()).toBeLessThan(one / 50)
+    expect(await outlined()).toBeLessThan(one / 50)
 
     // ── the toolbar button is lit while either plane is set, the card closed ──
     await page.locator('button[data-tip="Section from gridline / level"]').click()
@@ -1956,21 +2015,13 @@ test('a gridline cut and a level cut are independent: own offset, cut, flip side
 test('a share link written before there were two planes still restores its one section', async () => {
   // ── a real session's payload, put back into the shape every build before 2026-10-01 wrote:
   //    one `section`, no `sections` ──
-  let link = ''
+  let shared = ''
   {
     const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: TINY })
     try {
       await page.getByText(DROP_COPY).click()
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
-      await expect
-        .poll(async () => {
-          try {
-            return (await readSession(dir)).payload.models
-          } catch {
-            return null
-          }
-        }, { timeout: 20_000 })
-        .toEqual(['tiny'])
+      await expect.poll(sessionModels(dir), { timeout: 20_000 }).toEqual(['tiny'])
       const { payload } = await readSession(dir)
       // This build writes both keys; the old one says "none" while nothing is cut.
       expect(payload.sections).toEqual({
@@ -1983,20 +2034,14 @@ test('a share link written before there were two planes still restores its one s
       const old: Record<string, unknown> = { ...payload }
       delete old.sections
       old.section = { kind: 'level', name: 'Level 2', offset: 1500, flip: false, cut: true }
-      link =
-        'sgvue://s=' +
-        Buffer.from(JSON.stringify(old), 'utf8')
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '')
+      shared = link(old)
     } finally {
       await app.close()
     }
   }
 
-  const fresh = await mkdtemp(join(tmpdir(), 'sgvue-e2e-oldlink-'))
-  const { app, page } = await launch(fresh, { SGVUE_LINK: link })
+  const fresh = await freshProfile()
+  const { app, page } = await launch(fresh, { SGVUE_LINK: shared })
   try {
     await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
     await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('6 / 6')
@@ -2042,7 +2087,6 @@ test('a share link written before there were two planes still restores its one s
       })
   } finally {
     await app.close()
-    await rm(fresh, { recursive: true, force: true })
   }
 })
 
@@ -2788,15 +2832,16 @@ test('a file’s full path is the hover title of its whole model row and of its 
 
 /**
  * The sprite's clock, in the real app: 8 frames a second, an idle sprite blinking on 2 of every
- * 28 — so in four seconds every sprite has shown exactly two pictures — and the header's, the
- * reply's and the pill's never blinking together (`VEE_OFFSET`, `veeLabelOffset`). Under
+ * 28 — so in four seconds every sprite has shown exactly two pictures — and the header's and the
+ * reply's never blinking together (`VEE_OFFSET`, `veeLabelOffset`). The pill's is in the main window
+ * since 2026-11-07, on a clock of its own: it blinks, whenever it likes. Under
  * `prefers-reduced-motion: reduce` the clock does not run: one picture each, the eyes open.
  *
  * A canvas is read as its data URL, the page sampling itself every 40 ms. The clock stops while
  * the window is hidden — its own rule — so a run whose window the desktop has covered skips
  * rather than read a stopped clock as a failure.
  */
-test('Vee blinks at rest, no two sprites together, and holds still under reduced motion', async () => {
+test('Vee blinks at rest, no two sprites of one window together, and holds still under reduced motion', async () => {
   const { app, page } = await launch(dir)
   try {
     await openDemo(page)

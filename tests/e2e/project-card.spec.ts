@@ -8,10 +8,10 @@
  * this repository goes through a footprint / pressure / time guard.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DROP_COPY, launch, ROOT, TINY } from './helpers'
+import { DROP_COPY, launch, ROOT, TINY, removeDir } from './helpers'
 
 const FULL = join(ROOT, 'tests/fixtures/containers/full-ifc4.ifc')
 const SPARSE = join(ROOT, 'tests/fixtures/containers/sparse-ifc2x3.ifc')
@@ -23,7 +23,7 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
 /** Open the picked files, wait for the viewer, open the card from the sidebar's IfcProject button. */

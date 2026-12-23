@@ -5,19 +5,20 @@
  *
  * The schedule arrives the way a schedule file does — the library's Import (the native Open
  * dialog stubbed in main, as `schedules.spec.ts` does) and Use — from the compatibility corpus's
- * `current/doors.schedule.json`, which is sorted by Level and itemised. The Rows chip then turns
- * itemise off and chooses "By sort value". Every door has its own Mark, so Mark reads <varies>.
+ * `current/doors.schedule.json`, which is sorted by Level and itemised. The Rows popover then
+ * goes from "Every element" to "Merge identical" and on to "One row per sort value". Every door has
+ * its own Mark, so Mark reads <varies>.
  *
  * Run it only through `node scripts/safe-e2e.cjs` (`npm run test:e2e`).
  *
  *   SGVUE_SHOTS=<dir>   also writes `combine-table-<theme>.png` (the table) and
  *                       `combine-rows-<theme>.png` (the Rows popover open), both themes
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DEMO, launch, openSchedulesWindow, ROOT } from './helpers'
+import { DEMO, launch, openSchedulesWindow, ROOT, act, pop, importAndUse, removeDir } from './helpers'
 
 const FIXTURE = join(ROOT, 'tests/fixtures/compat/current/doors.schedule.json')
 
@@ -28,34 +29,11 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
-const act = (win: Page, name: string, more = '') => win.locator(`[data-act="${name}"]${more}`)
-const pop = (win: Page) => win.locator('#popover')
-const library = (win: Page) => win.locator('.overlay-card[aria-label="Templates"]')
 const rowsChip = (win: Page) => act(win, 'vb-open', '[data-v="rows"]')
 const toggleTheme = (page: Page): Promise<void> => page.locator('button[data-tip="Light / dark"]').click()
-
-/** The native Open dialog, answered in main with `path` (as `schedules.spec.ts`'s `stubDialogs`). */
-async function answerOpen(app: ElectronApplication, path: string): Promise<void> {
-  await app.evaluate(({ dialog }, p) => {
-    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [p] })) as typeof dialog.showOpenDialog
-  }, path)
-}
-
-/** Import a schedule file into Mine and Use it; asks to replace only when the one on screen was edited. */
-async function importAndUse(app: ElectronApplication, sched: Page, path: string, name: string): Promise<void> {
-  await answerOpen(app, path)
-  await act(sched, 'open-library').first().click()
-  await library(sched).locator('[data-act="import-schedule"]').click()
-  await expect(sched.locator('.toast')).toHaveText(`Imported “${name}” into Mine.`)
-  await library(sched).locator('[data-act="library-use"]').click()
-  const replace = sched.locator('.dlg').getByRole('button', { name: 'Replace' })
-  if (await replace.isVisible().catch(() => false)) await replace.click()
-  await expect(library(sched)).toHaveCount(0)
-  await expect(sched.locator('.schedule-title')).toHaveText(name)
-}
 
 test('itemise off, by sort value: one row per Level, <varies> where the doors differ, the chip says so', async () => {
   test.setTimeout(120_000)
@@ -82,15 +60,15 @@ test('itemise off, by sort value: one row per Level, <varies> where the doors di
     await expect(rowsChip(sched)).toHaveAttribute('aria-label', 'Rows: every element')
     await expect(sched.locator('td.varies')).toHaveCount(0)
 
-    // 1 — the Rows chip: itemise off shows the Combine control, "Identical rows" chosen.
+    // 1 — the Rows chip opens one choice of three (since 2026-11-25): Every element | Merge
+    // identical | One row per sort value. "Merge identical" first.
     await rowsChip(sched).click()
-    // One choice of three since 2026-11-25: Every element | Merge identical | One row per sort value.
     await expect(pop(sched).locator('[data-act="rows-mode"][data-v="every"]')).toHaveAttribute('aria-pressed', 'true')
     await pop(sched).locator('[data-act="rows-mode"][data-v="merge"]').click()
     await expect(pop(sched).locator('[data-act="rows-mode"][data-v="merge"]')).toHaveAttribute('aria-pressed', 'true')
     await expect(rowsChip(sched)).toHaveAttribute('aria-label', 'Rows: identical rows merged')
 
-    // 2 — By sort value: one row per Level, the chip and the hint say so.
+    // 2 — One row per sort value: one row per Level, the chip and the hint say so.
     await pop(sched).locator('[data-act="rows-mode"][data-v="sort"]').click()
     await expect(pop(sched).locator('[data-act="rows-mode"][data-v="sort"]')).toHaveAttribute('aria-pressed', 'true')
     await expect(rowsChip(sched)).toHaveAttribute('aria-label', 'Rows: one row per Level')
@@ -113,7 +91,7 @@ test('itemise off, by sort value: one row per Level, <varies> where the doors di
     expect(look).toEqual({ color: look.muted, muted: look.muted, style: null })
 
     // 4 — the status line names the sort field.
-    await expect(sched.locator('body')).toContainText('by Level')
+    await expect(sched.locator('#status-bar')).toContainText('by Level')
 
     // 5 — the screenshots, both themes: the table, then the Rows popover open.
     if (shots) {

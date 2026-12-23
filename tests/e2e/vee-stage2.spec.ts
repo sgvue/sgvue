@@ -22,11 +22,11 @@
  * `ai/heads-up.ts`), few enough that isolating them is held by the 5 % guard; its trees and turf
  * carry `SGPset_Planting` and `SGPset_SoftLandscape`, so the IFC+SG question can be asked about them.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { askVee, demoWithVee, emit, tool, toolResults, type Held } from './helpers'
+import { demoWithVee, emit, tool, toolResults, heldTurn, held, removeDir } from './helpers'
 
 let dir = ''
 
@@ -35,24 +35,8 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-const held = (app: ElectronApplication): Promise<Held> =>
-  app.evaluate(() => (globalThis as unknown as { __turn: Held }).__turn)
-
-/** One whole turn over the held channels: the question, each call run and answered, the reply. */
-async function turn(app: ElectronApplication, vee: Page, question: string, calls: [string, unknown][], reply: string): Promise<void> {
-  const send = vee.locator('button[data-part="send"]')
-  const before = (await toolResults(app)).length
-  await askVee(vee, question)
-  await expect(send).toHaveAttribute('aria-label', 'Stop')
-  for (const [name, input] of calls) await tool(app, name, input)
-  await expect.poll(async () => (await toolResults(app)).length).toBe(before + calls.length)
-  await emit(app, { type: 'done', text: reply, rounds: 2 })
-  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
-  await expect(vee.locator('[data-role="chatlog"] > [data-row]').last()).not.toHaveAttribute('aria-hidden', 'true')
-}
 
 /** The colour a token resolves to in the Vee window, read off a probe inside its root. */
 const token = (vee: Page, name: string): Promise<string> =>
@@ -79,12 +63,12 @@ const TERMS_ANSWER = [
   'All of them are `IfcDoor` of type `D2 Double 2400x2400` — not `Fire Rating`, and there is no `IfcDor`.'
 ].join('\n')
 
-test('a heads-up stands before its consent card; IFC terms take their colour and a near miss does not', async () => {
-  const { app, vee } = await demoWithVee(dir)
+test('a heads-up stands before its consent card; IFC terms take their colour and a near miss does not; Apply keeps what the user hid meanwhile', async () => {
+  const { app, main, vee } = await demoWithVee(dir)
   try {
     const log = vee.locator('[data-role="chatlog"]')
     // The user's own words, backticks and all, are never coloured.
-    await turn(app, vee, 'Which `IfcDoor` show only a dash as their fire rating? Show just those.', [['apply_visibility', { action: 'isolate', rules: DOORS }]], TERMS_ANSWER)
+    await heldTurn(app, vee, 'Which `IfcDoor` show only a dash as their fire rating? Show just those.', [['apply_visibility', { action: 'isolate', rules: DOORS }]], TERMS_ANSWER)
     const results = await toolResults(app)
     // Few enough that the 5 % guard held the isolate behind the user's Apply.
     expect(results[results.length - 1]).toMatchObject({ ok: true, result: { applied: false, pending: true } })
@@ -147,7 +131,24 @@ test('a heads-up stands before its consent card; IFC terms take their colour and
     await expect(hu).toHaveCount(1)
     await card.locator('.vm-done button.vm-rv').click()
     await expect(card.locator('.vm-stamp')).toHaveText(/^REVERTED · \d\d:\d\d$/)
-    await expect(vee.locator('[data-role="vee-board"] .vm-board-txt')).toHaveText(/^All 412 shown/)
+    const shown = vee.locator('[data-role="vee-board"] .vm-board-txt')
+    await expect(shown).toHaveText(/^All 412 shown/)
+
+    // 5 — another held request, and the user hides a storey before answering it: Apply does what was
+    // asked over the view as it is now (`rebasePatch`), so L3 stays hidden and its 4 doors with it.
+    const { row, results: later } = await heldTurn(app, vee, 'Show just the doors.', [
+      ['select_elements', { rules: [{ prop: 'IfcEntity', op: '=', val: 'IfcDoor' }] }],
+      ['apply_visibility', { action: 'isolate', selection: true }]
+    ])
+    expect(later[1]).toMatchObject({ ok: true, result: { applied: false, pending: true, wouldLeaveVisible: 17 } })
+    await main
+      .locator('aside div[title^="Click: only this storey"]', { has: main.getByText('L3', { exact: true }) })
+      .locator('button[title="Show / hide storey"]')
+      .click()
+    await expect(shown).toHaveText(/^\d+ of 412 shown/)
+    await row.locator('[data-role="consent"] button.vm-go').click()
+    await expect(row.locator('.vm-stamp')).toHaveText(/^APPLIED · \d\d:\d\d$/)
+    await expect(shown).toHaveText(/^13 of 412 shown/)
   } finally {
     await app.close()
   }
@@ -158,7 +159,7 @@ test('the IFC+SG question: Yes and No that never take the focus, answered once b
   try {
     const log = vee.locator('[data-role="chatlog"]')
     // The trees and the turf carry SGPset_ sets: read by rule first, then asked about.
-    await turn(
+    await heldTurn(
       app,
       vee,
       'What types are the trees?',

@@ -3,8 +3,8 @@
  * `*.spec.ts` only). Every launch here still happens inside `scripts/safe-e2e.cjs` or
  * `scripts/safe-app.cjs`; nothing in this file starts anything on its own.
  */
-import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 export const ROOT = resolve(__dirname, '../..')
@@ -34,21 +34,75 @@ export const E2E_KEY = 'e2e-stand-in-not-an-api-key'
  */
 export const E2E_SCALE_SWITCH = '--force-device-scale-factor=1'
 
-/** The built app (`out/`) on a profile of its own, once its first window has its DOM. */
+/** 2026-12-23 — what keeps a covered window drawing: the file says why it is one. */
+const KEEP_DRAWING = join(__dirname, 'keep-drawing.cjs')
+
+/**
+ * Remove a test's temporary directory. On Windows a file in it can stay locked for a moment after
+ * the app has exited, and that must not fail a test that passed.
+ */
+export const removeDir = (dir: string): Promise<void> =>
+  rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+
+/**
+ * The built app (`out/`) on a profile of its own, once its first window has its DOM. If anything
+ * after the start fails, the app is closed before the error goes on: no test has it to close.
+ */
 export async function launch(
   userData: string,
   env: Record<string, string> = {}
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
-    args: [E2E_SCALE_SWITCH, MAIN, `--user-data-dir=${userData}`],
+    args: [E2E_SCALE_SWITCH, '-r', KEEP_DRAWING, MAIN, `--user-data-dir=${userData}`],
     env: { ...process.env, ANTHROPIC_API_KEY: E2E_KEY, ...env } as Record<string, string>
   })
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  // If the switch ever stops taking, say so here, not as a dozen layout checks a pixel out.
-  expect(await page.evaluate(() => window.devicePixelRatio), 'e2e runs at a device pixel ratio of 1').toBe(1)
-  return { app, page }
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    // If a switch ever stops taking, say so here, not as a dozen layout checks a pixel out.
+    expect(await page.evaluate(() => window.devicePixelRatio), 'e2e runs at a device pixel ratio of 1').toBe(1)
+    expect(
+      await app.evaluate(({ app: a }) => a.commandLine.getSwitchValue('disable-features')),
+      'a covered window keeps drawing (keep-drawing.cjs)'
+    ).toContain('CalculateNativeWinOcclusion')
+    return { app, page }
+  } catch (error) {
+    await app.close().catch(() => undefined)
+    throw error
+  }
 }
+
+/** Click an application menu item by its id: the same handler a person's click runs. */
+export const clickMenuItem = (app: ElectronApplication, id: string): Promise<void> =>
+  app.evaluate(({ Menu }, itemId) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId)
+    if (!item) throw new Error(`no menu item ${itemId}`)
+    item.click()
+  }, id)
+
+/** Open Preferences from the real application menu, whichever menu this platform keeps it in. */
+export const openPreferences = (app: ElectronApplication): Promise<void> =>
+  app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()!.items.flatMap((top) => top.submenu?.items ?? [])
+    const item = items.find((i) => i.label === 'Preferences…')
+    if (!item) throw new Error('no Preferences… in the application menu')
+    item.click()
+  })
+
+/**
+ * What the next native Open dialog answers, in a development build (`src/main/index.ts`): one path,
+ * or several joined by `:::`.
+ */
+export const answerOpenWith = (app: ElectronApplication, paths: string): Promise<void> =>
+  app.evaluate((_electron, p) => {
+    process.env.SGVUE_OPEN_PATHS = p
+  }, paths)
+
+/** The machine's clipboard, as text. A spec that writes it puts back what was on it (text only). */
+export const readClipboard = (app: ElectronApplication): Promise<string> =>
+  app.evaluate(({ clipboard }) => clipboard.readText())
+export const writeClipboard = (app: ElectronApplication, text: string): Promise<void> =>
+  app.evaluate(({ clipboard }, t) => (t ? clipboard.writeText(t) : clipboard.clear()), text)
 
 /**
  * The status bar's text. Since 2026-10-01 the bar is a zone of the bottom row and carries
@@ -189,6 +243,15 @@ export async function askVee(vee: Page, text: string): Promise<void> {
 export const readSession = async (userData: string): Promise<{ payload: Record<string, unknown> }> =>
   JSON.parse(await readFile(join(userData, 'sessions', 'last.json'), 'utf8'))
 
+/** The model keys of that session, for a poll: `null` until it is written. */
+export const sessionModels = (userData: string) => async (): Promise<unknown> => {
+  try {
+    return (await readSession(userData)).payload.models
+  } catch {
+    return null
+  }
+}
+
 /** The viewport, clear of the toolbar, the view cube and the status bar's live fps. */
 export async function viewportClip(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const vp = (await page.locator('[data-role="viewport"]').boundingBox())!
@@ -205,6 +268,9 @@ export async function viewportClip(page: Page): Promise<{ x: number; y: number; 
  * frame can land later than the first capture), so "Original materials off" compared the old
  * picture with itself and failed now and then. 500 ms is past every fade and ease in the scene
  * (220 ms crossfade, the camera's ease) with room to spare.
+ *
+ * A picture still moving after 30 looks is an error, not an answer (2026-12-23): it used to be
+ * returned, and whatever it was compared with then failed, or passed, for no reason anyone could see.
  */
 export async function settledShot(
   page: Page,
@@ -222,7 +288,7 @@ export async function settledShot(
     if (next.equals(last)) return next
     last = next
   }
-  return last
+  throw new Error('the view never settled: no two captures in a row agreed in 30 tries')
 }
 
 /** Pixels that differ between two captures, decoded by the page itself. */
@@ -307,10 +373,15 @@ export async function holdTurns(app: ElectronApplication): Promise<void> {
   })
 }
 
+/** What the stand-in for main holds now. */
+export const held = (app: ElectronApplication): Promise<Held> =>
+  app.evaluate(() => (globalThis as unknown as { __turn: Held }).__turn)
+
 /**
  * Until main holds a turn. A question reaches main from the main window's renderer, which the
  * Vee window hands it over their port and which builds the turn's view state and schema first
  * (2026-11-07), so on the first turn it can still be on its way when the test's next line runs.
+ * (On a later turn the one before it is still held: `heldTurn` waits for the new one's id.)
  */
 async function turnHeld(app: ElectronApplication): Promise<void> {
   await expect
@@ -345,3 +416,60 @@ export const tool = async (app: ElectronApplication, name: string, input: unknow
 /** The answers so far. */
 export const toolResults = (app: ElectronApplication): Promise<ToolAnswer[]> =>
   app.evaluate(() => (globalThis as unknown as { __turn: Held }).__turn.results)
+
+/**
+ * One whole turn over the held channels: the question, each call run by the app's own executor and
+ * answered, the reply. Returns the reply's row once it rests — by its own index, so that it is still
+ * this reply's row after later turns — and the answers.
+ *
+ * It waits for main to hold **this** question's turn. The one before is held until then, and a call
+ * sent for it is a call for a turn that is over, which the app drops (2026-12-23).
+ */
+export async function heldTurn(
+  app: ElectronApplication,
+  vee: Page,
+  question: string,
+  calls: [string, unknown][],
+  reply = 'Done.'
+): Promise<{ row: Locator; results: ToolAnswer[] }> {
+  const send = vee.locator('button[data-part="send"]')
+  const { id, results } = await held(app)
+  await askVee(vee, question)
+  await expect(send).toHaveAttribute('aria-label', 'Stop')
+  await expect.poll(async () => (await held(app)).id, { message: 'the question never reached main' }).not.toBe(id)
+  for (const [name, input] of calls) await tool(app, name, input)
+  await expect.poll(async () => (await toolResults(app)).length).toBe(results.length + calls.length)
+  await emit(app, { type: 'done', text: reply, rounds: 2 })
+  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
+  const last = vee.locator('[data-role="chatlog"] > [data-row]').last()
+  await expect(last).not.toHaveAttribute('aria-hidden', 'true')
+  const row = vee.locator(`[data-role="chatlog"] > [data-row="${await last.getAttribute('data-row')}"]`)
+  return { row, results: (await toolResults(app)).slice(results.length) }
+}
+
+/* ────────────────────────────── the Schedules window ────────────────────────────── */
+
+/** A control of the Schedules window, by its `data-act`. */
+export const act = (win: Page, name: string, more = ''): Locator => win.locator(`[data-act="${name}"]${more}`)
+export const pop = (win: Page): Locator => win.locator('#popover')
+export const library = (win: Page): Locator => win.locator('.overlay-card[aria-label="Templates"]')
+/** The heading of the definition's column `i`. */
+export const heading = (win: Page, i: number): Locator => win.locator(`table.schedule thead th[data-defcol="${i}"]`)
+
+/**
+ * Import a schedule file into Mine — the native Open dialog answered in main — and Use it; the
+ * window asks to replace only when the schedule on screen was edited.
+ */
+export async function importAndUse(app: ElectronApplication, sched: Page, path: string, name: string): Promise<void> {
+  await app.evaluate(({ dialog }, p) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [p] })) as typeof dialog.showOpenDialog
+  }, path)
+  await act(sched, 'open-library').first().click()
+  await library(sched).locator('[data-act="import-schedule"]').click()
+  await expect(sched.locator('.toast')).toHaveText(`Imported “${name}” into Mine.`)
+  await library(sched).locator('[data-act="library-use"]').click()
+  const replace = sched.locator('.dlg').getByRole('button', { name: 'Replace' })
+  if (await replace.isVisible()) await replace.click()
+  await expect(library(sched)).toHaveCount(0)
+  await expect(sched.locator('.schedule-title')).toHaveText(name)
+}

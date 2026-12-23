@@ -27,18 +27,32 @@
  * the owner's yes. `SGVUE_SHOTS=<folder>` keeps a screenshot of each state. Every coordinate here
  * is the synthetic site's (`tests/unit/synthetic-boxes.ts`).
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { boxCorners, boxModel, type BoxSpec, type ModelSpec } from '../unit/synthetic-boxes'
-import { DROP_COPY, launch } from './helpers'
+import { DROP_COPY, launch, removeDir, answerOpenWith, clickMenuItem, ROOT } from './helpers'
 
 /** 1 mm, in metres. */
 const TOL = 1e-3
 /** How many filler boxes make the first model's parse outlast the queue's stagger. */
 const FILLER = Number(process.env.SGVUE_POS_BOXES || 40000)
 const SHOTS = process.env.SGVUE_SHOTS || ''
+
+/**
+ * Why this build cannot run these tests, or `''`. Read off the built renderer, before a model is
+ * written or a window opened: `window.__sgvueDev` is in a development-tools bundle and nowhere in
+ * a production one, where Rollup drops the whole block (`src/renderer/dev/flags.ts`).
+ */
+const ASSETS = join(ROOT, 'out/renderer/assets')
+const CANNOT_RUN = !existsSync(ASSETS)
+  ? 'there is no build in out/: VITE_SGVUE_DEVTOOLS=1 npm run build'
+  : readdirSync(ASSETS).some((f) => f.endsWith('.js') && readFileSync(join(ASSETS, f), 'utf8').includes('__sgvueDev'))
+    ? ''
+    : 'needs a development-tools build: VITE_SGVUE_DEVTOOLS=1 npm run build'
+test.skip(!!CANNOT_RUN, CANNOT_RUN)
 
 const WALL: BoxSpec = { name: 'ARC wall 1', at: [1000, 2000, 0], size: [6000, 200, 3000] }
 const SLAB: BoxSpec = { name: 'STR slab', at: [40000, -15000, 3000], size: [3000, 3000, 300] }
@@ -73,29 +87,14 @@ const fileOf = (key: string): string => join(dir, 'models', `${key}.ifc`)
 test.beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'sgvue-e2e-positions-'))
   await mkdir(join(dir, 'models'))
-  for (const key of KEYS) await writeFile(fileOf(key), boxModel(SPECS[key]))
   if (SHOTS) await mkdir(SHOTS, { recursive: true })
 })
 
+const writeModel = (key: string): Promise<void> => writeFile(fileOf(key), boxModel(SPECS[key]))
+
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-const menu = (app: ElectronApplication, id: string): Promise<void> =>
-  app.evaluate(({ Menu }, itemId) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId)
-    if (!item) throw new Error(`no menu item ${itemId}`)
-    item.click()
-  }, id)
-
-/** What the next native Open dialog answers, in a development build (`src/main/index.ts`). */
-const answerOpenWith = (app: ElectronApplication, paths: string): Promise<void> =>
-  app.evaluate((_electron, p) => {
-    process.env.SGVUE_OPEN_PATHS = p
-  }, paths)
-
-const hasHarness = (page: Page): Promise<boolean> =>
-  page.evaluate(() => typeof (window as unknown as { __sgvueDev?: unknown }).__sgvueDev === 'object')
 
 interface Row {
   model: string
@@ -231,6 +230,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 test('a project of three models reopens with every element where it was', async () => {
   test.setTimeout(480_000)
+  for (const key of KEYS) await writeModel(key)
   const project = join(dir, 'review.sgvue')
   let before: Readout | null = null
 
@@ -242,9 +242,6 @@ test('a project of three models reopens with every element where it was', async 
     })
     try {
       await expect(page.getByText(DROP_COPY)).toBeVisible()
-      if (!(await hasHarness(page))) {
-        test.skip(true, 'needs a development-tools build: VITE_SGVUE_DEVTOOLS=1 npm run build')
-      }
       await page.getByText(DROP_COPY).click()
       await loaded(page, ['ARC'])
       for (const key of ['STR', 'MEP']) {
@@ -255,7 +252,7 @@ test('a project of three models reopens with every element where it was', async 
       before = await read(page)
       expectInPlace('opened one at a time', before)
       await shot(page, '1-opened-one-at-a-time')
-      await menu(app, 'project-save')
+      await clickMenuItem(app, 'project-save')
       await expect.poll(() => stat(project).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
     } finally {
       await app.close()
@@ -268,7 +265,7 @@ test('a project of three models reopens with every element where it was', async 
     try {
       listen(page, 'project')
       await expect(page.getByText(DROP_COPY)).toBeVisible()
-      await menu(app, 'project-open')
+      await clickMenuItem(app, 'project-open')
       await loaded(page, KEYS)
       const after = await read(page)
       await shot(page, '2-project-reopened')
@@ -300,12 +297,10 @@ test('a project of three models reopens with every element where it was', async 
 
 test('the selection dimension and the property card read a turned wall’s own size', async () => {
   test.setTimeout(240_000)
+  await writeModel('ARC')
   const { app, page } = await launch(join(dir, 'profile-dims'), { SGVUE_OPEN_PATHS: fileOf('ARC') })
   try {
     await expect(page.getByText(DROP_COPY)).toBeVisible()
-    if (!(await hasHarness(page))) {
-      test.skip(true, 'needs a development-tools build: VITE_SGVUE_DEVTOOLS=1 npm run build')
-    }
     await page.getByText(DROP_COPY).click()
     await loaded(page, ['ARC'])
     const r = await read(page)

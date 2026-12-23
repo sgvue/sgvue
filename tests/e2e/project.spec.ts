@@ -14,6 +14,9 @@
  * offering `Locate…`; the file picked there joins the open project as that model, the title marks
  * the project unsaved, and Save Project writes the model's new path under the same id.
  *
+ * 2026-12-23: closing the window over unsaved changes asks — Cancel, Save and Don't Save, each held to
+ * what is on disk afterwards — and Save Project As… writes a second file and leaves the first alone.
+ *
  * The native dialogs are answered from the environment in a development build, as the IFC
  * Open dialog is (`SGVUE_OPEN_PATHS`): `SGVUE_SAVE_PROJECT_PATH` for Save Project As…,
  * `SGVUE_OPEN_PROJECT_PATH` for Open Project… and `SGVUE_LOCATE_MODEL_PATH` for Locate…
@@ -21,10 +24,10 @@
  * their ids, as a person's click runs the same handler.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { actionText, DROP_COPY, HIGH_FIRST, launch, statusText, TINY } from './helpers'
+import { actionText, DROP_COPY, HIGH_FIRST, launch, statusText, TINY, removeDir, clickMenuItem } from './helpers'
 
 let dir = ''
 
@@ -33,16 +36,8 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-/** Click a File menu item by its id, as the menu does. */
-const menu = (app: ElectronApplication, id: string): Promise<void> =>
-  app.evaluate(({ Menu }, itemId) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId)
-    if (!item) throw new Error(`no menu item ${itemId}`)
-    item.click()
-  }, id)
 
 /** The main window's own title — the OS's, not the page's `<title>`. */
 const windowTitle = async (app: ElectronApplication, page: Page): Promise<string> =>
@@ -135,7 +130,7 @@ test('Save Project, quit, Open Project: the models, a colour and a hidden storey
 
       // No project yet: the title is the app's own.
       expect(await windowTitle(app, page)).toBe('SGVue')
-      await menu(app, 'project-save')
+      await clickMenuItem(app, 'project-save')
       await expect.poll(() => stat(project).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
       await expect.poll(() => windowTitle(app, page)).toBe('review — SGVue')
       const file = JSON.parse(await readFile(project, 'utf8')) as {
@@ -161,7 +156,7 @@ test('Save Project, quit, Open Project: the models, a colour and a hidden storey
       await eye.click()
       await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('review • — SGVue')
       status = await shownOf(page)
-      await menu(app, 'project-save')
+      await clickMenuItem(app, 'project-save')
       await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('review — SGVue')
       expect((await stat(project)).mtimeMs).toBeGreaterThan(before)
     } finally {
@@ -174,7 +169,7 @@ test('Save Project, quit, Open Project: the models, a colour and a hidden storey
     const { app, page } = await launch(join(dir, 'profile-2'), { SGVUE_OPEN_PROJECT_PATH: project })
     try {
       await expect(page.locator('[data-role="landing"]')).toBeVisible()
-      await menu(app, 'project-open')
+      await clickMenuItem(app, 'project-open')
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
       await expect(page.locator('aside div.hv-step', { hasText: 'high-first.ifc' })).toBeVisible()
       await expect.poll(() => shownOf(page), { timeout: 20_000 }).toBe(status)
@@ -188,6 +183,114 @@ test('Save Project, quit, Open Project: the models, a colour and a hidden storey
       await expect.poll(() => windowTitle(app, page)).toBe('review — SGVue')
     } finally {
       await app.close()
+    }
+  }
+})
+
+/**
+ * Close the main window as its × does, with `button` as the answer to the unsaved-changes question
+ * (`Save` 0, `Don't Save` 1, `Cancel` 2); a native box cannot be driven from here, so main's is
+ * replaced with one that records what it was asked.
+ */
+const closeAnswering = (app: ElectronApplication, button: number): Promise<void> =>
+  app.evaluate(({ BrowserWindow, dialog }, response) => {
+    const g = globalThis as unknown as { __asked: unknown[] }
+    g.__asked = []
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      g.__asked.push(args[args.length - 1])
+      return { response, checkboxChecked: false }
+    }) as typeof dialog.showMessageBox
+    BrowserWindow.getAllWindows()
+      .find((w) => w.webContents.getURL().includes('index.html'))!
+      .close()
+  }, button)
+
+/** The same, for an answer that lets the window close: until it has, and off macOS the app with it. */
+async function closeAndGo(app: ElectronApplication, page: Page, button: number): Promise<void> {
+  const closed = page.waitForEvent('close')
+  const exited = new Promise<void>((r) => app.process().once('exit', () => r()))
+  await closeAnswering(app, button)
+  await closed
+  // macOS keeps an app with no window running (main's `window-all-closed`).
+  if (process.platform === 'darwin') await app.close()
+  else await exited
+}
+
+test('closing over unsaved changes asks: Cancel stays, Save writes, Don’t Save leaves the file; Save As writes a second one', async () => {
+  const first = join(dir, 'first.sgvue')
+  const second = join(dir, 'second.sgvue')
+  const text = (path: string): Promise<string> => readFile(path, 'utf8')
+  const storey = (page: Page, i: number) => page.locator('button[title="Show / hide storey"]').nth(i)
+
+  // ── first run: Save As, then a change, closed with Cancel and then with Save ──
+  {
+    const { app, page } = await launch(join(dir, 'profile'), { SGVUE_OPEN_PATHS: TINY, SGVUE_SAVE_PROJECT_PATH: first })
+    let gone = false
+    try {
+      await page.getByText(DROP_COPY).click()
+      await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
+      await expect.poll(() => shownOf(page), { timeout: 20_000 }).toBe('6 / 6')
+      await clickMenuItem(app, 'project-save')
+      await expect.poll(() => windowTitle(app, page), { timeout: 20_000 }).toBe('first — SGVue')
+      const firstText = await text(first)
+
+      await storey(page, 1).click()
+      await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('first • — SGVue')
+      await app.evaluate((_electron, path) => {
+        process.env.SGVUE_SAVE_PROJECT_PATH = path
+      }, second)
+      await clickMenuItem(app, 'project-save-as')
+      await expect.poll(() => windowTitle(app, page), { timeout: 20_000 }).toBe('second — SGVue')
+      const secondText = await text(second)
+      expect(await text(first)).toBe(firstText)
+
+      // Both storeys hidden would be a blank view: the other one is hidden, this one shown again.
+      await storey(page, 1).click()
+      await storey(page, 0).click()
+      await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('second • — SGVue')
+
+      // Cancel: asked once, and nothing has happened.
+      await closeAnswering(app, 2)
+      const asked = (): Promise<unknown[]> => app.evaluate(() => (globalThis as unknown as { __asked: unknown[] }).__asked)
+      await expect.poll(asked).toHaveLength(1)
+      expect((await asked())[0]).toMatchObject({
+        message: 'Do you want to save the changes you made to "second"?',
+        buttons: ['Save', "Don't Save", 'Cancel'],
+        defaultId: 0,
+        cancelId: 2
+      })
+      await expect(page.locator('[data-role="viewport"]')).toBeVisible()
+      expect(await windowTitle(app, page)).toBe('second • — SGVue')
+      expect(await text(second)).toBe(secondText)
+
+      // Save: the change is written — into the second file alone — and the window closes.
+      await closeAndGo(app, page, 0)
+      gone = true
+      expect(await text(second)).not.toBe(secondText)
+      expect(await text(first)).toBe(firstText)
+    } finally {
+      if (!gone) await app.close()
+    }
+  }
+
+  // ── second run: the saved change is there; another one, closed with Don't Save, is not kept ──
+  {
+    const saved = await text(second)
+    const { app, page } = await launch(join(dir, 'profile-2'), { SGVUE_OPEN_PROJECT_PATH: second })
+    let gone = false
+    try {
+      await clickMenuItem(app, 'project-open')
+      await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
+      await expect.poll(() => windowTitle(app, page), { timeout: 20_000 }).toBe('second — SGVue')
+      await expect.poll(() => shownOf(page), { timeout: 20_000 }).toBe('3 / 6')
+      await storey(page, 0).click()
+      await expect.poll(() => shownOf(page), { timeout: 20_000 }).toBe('6 / 6')
+      await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('second • — SGVue')
+      await closeAndGo(app, page, 1)
+      gone = true
+      expect(await text(second)).toBe(saved)
+    } finally {
+      if (!gone) await app.close()
     }
   }
 })
@@ -216,7 +319,7 @@ test('a moved model: its row offers Locate…, and the file picked there joins t
       await page.getByText(DROP_COPY).click()
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
       await expect(page.locator('aside div.hv-step', { hasText: 'high-first.ifc' })).toBeVisible()
-      await menu(app, 'project-save')
+      await clickMenuItem(app, 'project-save')
       await expect.poll(() => stat(project).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
       ids = (JSON.parse(await readFile(project, 'utf8')) as Saved).models
       expect(ids.map((m) => m.name).sort()).toEqual(['high-first.ifc', 'tiny.ifc'])
@@ -236,7 +339,7 @@ test('a moved model: its row offers Locate…, and the file picked there joins t
       SGVUE_LOCATE_MODEL_PATH: moved
     })
     try {
-      await menu(app, 'project-open')
+      await clickMenuItem(app, 'project-open')
       await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
       await expect(page.locator('aside div.hv-step', { hasText: 'tiny.ifc' })).toBeVisible()
       await expect(page.getByText('not found where the project says it is')).toBeVisible()
@@ -249,7 +352,7 @@ test('a moved model: its row offers Locate…, and the file picked there joins t
       // The file on disk still names the old path: unsaved.
       await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('moved • — SGVue')
 
-      await menu(app, 'project-save')
+      await clickMenuItem(app, 'project-save')
       await expect.poll(() => windowTitle(app, page), { timeout: 10_000 }).toBe('moved — SGVue')
       const saved = (JSON.parse(await readFile(project, 'utf8')) as Saved).models
       expect(saved).toHaveLength(2)

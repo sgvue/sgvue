@@ -21,12 +21,12 @@
  * the owner's yes. `SGVUE_SHOTS=<folder>` keeps a screenshot of each state.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { STAGES } from '../../src/shared/upload'
 import { FED_FAILED } from '../../src/shared/fed-trace'
-import { DROP_COPY, HIGH_FIRST, ROOT, TINY, launch, statusText } from './helpers'
+import { DROP_COPY, HIGH_FIRST, ROOT, TINY, launch, statusText, removeDir, answerOpenWith } from './helpers'
 
 const SHOTS = process.env.SGVUE_SHOTS || ''
 const REFERENCE = join(ROOT, 'tests/fixtures/reference.ifc')
@@ -50,14 +50,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await app.close()
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-/** What the next native Open dialog answers, in a development build (`src/main/index.ts`). */
-const answerOpenWith = (paths: string): Promise<void> =>
-  app.evaluate((_electron, p) => {
-    process.env.SGVUE_OPEN_PATHS = p
-  }, paths)
 
 interface Recorded {
   /** `caption text|segment states`, one entry per change; `null|null` while neither is drawn. */
@@ -165,7 +159,7 @@ const layout = async (says = /(?:)/): Promise<Layout> => {
 async function addModel(path: string, name: string, shots: string): Promise<{ rec: Recorded; added: number }> {
   const before = await total()
   await record()
-  await answerOpenWith(path)
+  await answerOpenWith(app, path)
   await page.locator(UPLOAD).click()
   await expect(page.locator(CAPTION)).toBeVisible()
   await expect(page.locator(LINE)).toBeVisible()
@@ -242,7 +236,7 @@ test('a model added to an open viewer shows the line and the caption, and they g
   const empty = join(dir, 'empty.ifczip')
   await writeFile(empty, Buffer.concat([Buffer.from('PK\x05\x06', 'latin1'), Buffer.alloc(18)]))
   await record()
-  await answerOpenWith(empty)
+  await answerOpenWith(app, empty)
   await page.locator(UPLOAD).click()
   await expect(page.locator(CAPTION)).toHaveText(FED_FAILED, { timeout: 30_000 })
   await page.waitForTimeout(300)

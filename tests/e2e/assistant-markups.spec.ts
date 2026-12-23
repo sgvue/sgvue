@@ -20,14 +20,13 @@
  * sent over the real channel, inside a live turn; the executors, the store and the viewer are
  * the app's own.
  */
-import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { test, expect } from '@playwright/test'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { signedF3 } from '../../src/shared/fmt'
-import { actionText, emit, holdTurns, launch, statusText, tool, toolResults, veeWindow, type ToolAnswer } from './helpers'
+import { actionText, holdTurns, launch, statusText, veeWindow, DEMO, heldTurn, removeDir } from './helpers'
 
-const DEMO = 'try the demo building →'
 const ASK = 'button[data-tip^="Ask the assistant"]'
 
 let dir = ''
@@ -37,32 +36,8 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-/** One whole turn over the held channels: the question, each call run by the app's own executor, the reply. */
-async function turn(
-  app: ElectronApplication,
-  page: Page,
-  question: string,
-  calls: [string, unknown][],
-  reply: string
-): Promise<{ row: Locator; results: ToolAnswer[] }> {
-  const send = page.locator('button[data-part="send"]')
-  const before = (await toolResults(app)).length
-  await page.locator('[data-role="chatinput"]').fill(question)
-  await page.locator('[data-role="chatinput"]').press('Enter')
-  await expect(send).toHaveAttribute('aria-label', 'Stop')
-  for (const [name, input] of calls) await tool(app, name, input)
-  await expect.poll(async () => (await toolResults(app)).length).toBe(before + calls.length)
-  await emit(app, { type: 'done', text: reply, rounds: 2 })
-  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
-  const last = page.locator('[data-role="chatlog"] > [data-row]').last()
-  await expect(last).not.toHaveAttribute('aria-hidden', 'true')
-  // By its own index, so that it is still this reply's row after later turns.
-  const row = page.locator(`[data-role="chatlog"] > [data-row="${await last.getAttribute('data-row')}"]`)
-  return { row, results: (await toolResults(app)).slice(before) }
-}
 
 test('the assistant places a spot coordinate and a laser measurement: the records a click makes, in the Markups card — and a reply’s revert takes away what that reply placed', async () => {
   const { app, page } = await launch(dir)
@@ -82,7 +57,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     expect(await actionText(page)).toBe('')
 
     // ── the element, and its box, as the model would read them ──
-    const found = await turn(
+    const found = await heldTurn(
       app,
       vee,
       'Where is the ground slab?',
@@ -102,7 +77,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     expect(z1).toBeGreaterThan(z0)
 
     // ── 1. a spot on top of it: one call, and it is in the overlay, the bar and the card ──
-    const spot = await turn(
+    const spot = await heldTurn(
       app,
       vee,
       'Put a spot coordinate on top of it.',
@@ -142,7 +117,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     expect((await folded.textContent())!.trim()).toBe(signedF3(z1))
 
     // ── 2. the tag's two states, set by name — a click on the tag, and idempotent ──
-    const full = await turn(app, vee, 'Show its full coordinates.', [['manage_markups', { op: 'show', name: 'C1', show: 'full' }]], 'C1 shows E, N and Z now.')
+    const full = await heldTurn(app, vee, 'Show its full coordinates.', [['manage_markups', { op: 'show', name: 'C1', show: 'full' }]], 'C1 shows E, N and Z now.')
     expect(full.results[0].result).toEqual({ message: 'C1 now shows the full E, N and Z.', show: 'full', changed: 1 })
     await expect(open).toHaveCount(1)
     await expect(folded).toHaveCount(0)
@@ -150,14 +125,14 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     const xyz = (await open.locator('span').last().textContent())!.split(', ').map(Number)
     expect(xyz[2]).toBe(Math.round(z1 * 1000))
     expect(xyz[0]).toBe(Math.round(((x0 + x1) / 2) * 1000))
-    const again = await turn(app, vee, 'And again.', [['manage_markups', { op: 'show', name: 'C1', show: 'full' }]], 'It already does.')
+    const again = await heldTurn(app, vee, 'And again.', [['manage_markups', { op: 'show', name: 'C1', show: 'full' }]], 'It already does.')
     expect((again.results[0].result as { changed: number }).changed).toBe(0)
     // The user's own click on the tag folds it again: one state, two hands.
     await open.click()
     await expect(folded).toHaveCount(1)
 
     // ── 3. a laser measurement from the same place: the laser tool's own rays ──
-    const laser = await turn(
+    const laser = await heldTurn(
       app,
       vee,
       'Now measure from there.',
@@ -177,7 +152,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     await expect.poll(() => actionText(page)).toBe('1 measuresclear·1 spotsclear')
 
     // ── 4. the Markups card lists both, as it lists the ones a click places ──
-    const listed = await turn(app, vee, 'What markups are there?', [['manage_markups', { op: 'list' }]], 'One of each.')
+    const listed = await heldTurn(app, vee, 'What markups are there?', [['manage_markups', { op: 'list' }]], 'One of each.')
     expect(listed.results[0].result).toMatchObject({
       measuresTotal: 1,
       spotsTotal: 1,
@@ -191,7 +166,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     await expect(card).toContainText('C1')
 
     // ── 5. and it is deleted the way any markup is: asked for, behind the user's Apply ──
-    const del = await turn(app, vee, 'Delete the spot.', [['manage_markups', { op: 'delete', name: 'C1' }]], 'I have asked to delete C1. Click Apply to confirm.')
+    const del = await heldTurn(app, vee, 'Delete the spot.', [['manage_markups', { op: 'delete', name: 'C1' }]], 'I have asked to delete C1. Click Apply to confirm.')
     expect(del.results[0].result).toMatchObject({ applied: false, pending: true })
     expect(await actionText(page)).toBe('1 measuresclear·1 spotsclear')
     // The consent card's confirm button names the action (2026-11-08): `Delete`.
@@ -208,7 +183,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     // nothing to remove: no markup goes, and nothing is said. The reply is closed all the same.
     // (The panel's status line: the one line the log shows under its rows, only when there is
     // something to say.)
-    const status = vee.locator('[data-role="chatlog"] > span:not(.sr-only)')
+    const status = vee.locator('[data-role="chatlog"] > [data-role="vee-system"]')
     await expect(revertSpot).toHaveCount(1)
     await revertSpot.click()
     await expect(revertSpot).toHaveCount(0)
@@ -238,7 +213,7 @@ test('the assistant places a spot coordinate and a laser measurement: the record
     const mine = { tag: (await folded.textContent())!.trim(), row: await firstSpotRow.textContent() }
 
     // The assistant places another, after it: C2 — in the bar's count, the overlay and the card.
-    const second = await turn(
+    const second = await heldTurn(
       app,
       vee,
       'Put another spot on top of the slab.',

@@ -34,12 +34,12 @@
  * everything that reply changed — the theme, the camera, a section — not only what is visible.
  */
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { quoteOfPart } from '../../src/renderer/ai/parts'
 import { columnsIn, traceLattice } from '../../src/renderer/ai/trace-plan'
-import { askVee, demoWithVee, emit, tool, type Held } from './helpers'
+import { askVee, demoWithVee, emit, tool, held, removeDir } from './helpers'
 import { layoutKey } from './layout-key'
 
 const QUESTION = 'Which walls have no thermal transmittance?'
@@ -72,11 +72,8 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
-
-const held = (app: ElectronApplication): Promise<Held> =>
-  app.evaluate(() => (globalThis as unknown as { __turn: Held }).__turn)
 
 const ready = (media?: { reducedMotion: 'reduce' }): Promise<{ app: ElectronApplication; main: Page; vee: Page }> =>
   demoWithVee(dir, media)

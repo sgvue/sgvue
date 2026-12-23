@@ -36,7 +36,7 @@ first `npm test` does — or at once with `node node_modules/electron/install.js
 | `npm run lint` | ESLint over `src/**/*.{ts,tsx}` and `tests/**/*.{ts,tsx}`, with type information (`eslint.config.mjs`) |
 | `npm test` | The unit tests and the read-only guard (vitest). No Electron window and no GPU; the tests make no network call — only the first run may download Electron's binary, once (above) |
 | `npm run build` | Type-check, then build main, preload and renderer into `out/` |
-| `npm run test:e2e` | The Electron end-to-end suite (Playwright), through its guard. Needs a GPU with WebGL2 |
+| `npm run test:e2e` | The Electron end-to-end suite (Playwright), through its guard, in four parts one after another; `-- tests/e2e/<name>.spec.ts` runs one file. Needs a GPU with WebGL2 and a current `npm run build` |
 | `npm run dist:win` · `npm run dist:mac` | The installers, into `dist/`. Before `dist:mac`, run `node node_modules/electron/install.js` — the disk images copy Electron's licence and Chromium's notices from the binary it installs ([docs/RELEASING.md](docs/RELEASING.md)) |
 | `npm run test:packaged` | The packaged app in `dist/`, through its guard |
 

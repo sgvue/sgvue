@@ -3,10 +3,10 @@
  * graphics context, a crashed page. Only ever through `npm run test:e2e`.
  */
 import { test, expect } from '@playwright/test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DROP_COPY, TINY, launch, statusText } from './helpers'
+import { DROP_COPY, TINY, launch, statusText, removeDir } from './helpers'
 
 test('a cut-off file says so; a lost graphics context and a crashed page can both be reloaded', async () => {
   test.setTimeout(120_000)
@@ -46,6 +46,6 @@ test('a cut-off file says so; a lost graphics context and a crashed page can bot
       .toEqual(['SGVue ran into a problem and has to reload.', 'loaded'])
   } finally {
     await app.close()
-    await rm(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })

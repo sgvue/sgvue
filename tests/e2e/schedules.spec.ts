@@ -1,6 +1,7 @@
 /**
- * The Schedules window (2026-09-25, phases 1, 2 and 3) — the built app, the real main process
- * and the real port between the two windows.
+ * The Schedules window (2026-09-25) — the built app, the real main process and the real port
+ * between the two windows: the window and its view bar, two-way selection and the row menu, export
+ * and the schedule file, and what the assistant does with it.
  *
  * Run it only through `node scripts/safe-e2e.cjs` (`npm run test:e2e`). Nothing here reads
  * `window.__sgvueDev`: selection is read back from what a person sees — the designed
@@ -14,12 +15,11 @@
  *                       category's render time, 3D selection → row mark and a colour-by
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   DROP_COPY,
-  emit,
   escapeClosesVee,
   handClick,
   holdTurns,
@@ -27,9 +27,17 @@ import {
   openSchedulesWindow,
   ROOT,
   TINY,
-  tool as liveTool,
-  toolResults,
-  veeWindow
+  veeWindow,
+  removeDir,
+  DEMO,
+  act,
+  pop,
+  library,
+  heading,
+  importAndUse,
+  heldTurn,
+  readClipboard,
+  writeClipboard
 } from './helpers'
 
 const CSP =
@@ -51,8 +59,28 @@ test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus && menuLog.length) {
     console.log(`\n[schedules] menu closes, last first:\n  ${menuLog.slice(-20).reverse().join('\n  ')}`)
   }
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
+
+/**
+ * Count how often main brings the Schedules window forward — the toolbar button's own route when
+ * the window is already open (`main/schedules-window.ts`) — from now on.
+ */
+async function countRaises(app: ElectronApplication): Promise<() => Promise<number>> {
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find(
+      (b) => !b.isDestroyed() && !b.webContents.isDestroyed() && b.webContents.getURL().includes('schedule.html')
+    )!
+    const g = globalThis as unknown as { __raised: number }
+    g.__raised = 0
+    const focus = w.focus.bind(w)
+    w.focus = () => {
+      g.__raised++
+      focus()
+    }
+  })
+  return () => app.evaluate(() => (globalThis as unknown as { __raised: number }).__raised)
+}
 
 /**
  * The toolbar's Schedules button: last in the toolbar since 2026-10-01, under the view cube's
@@ -141,8 +169,13 @@ test('the toolbar opens Schedules; a row click selects in 3D; closing main close
     await expect.poll(() => themeOf(sched)).toBe(after)
 
     // 7 — at most one: the button again brings the same window forward.
-    await handClick(page, SCHEDULES)
-    await page.waitForTimeout(500)
+    // (A click can be lost there — `openSchedulesWindow` says how — so it is tried until main has
+    // brought the window forward, which it does instead of opening a second one.)
+    const raised = await countRaises(app)
+    await expect(async () => {
+      await handClick(page, SCHEDULES)
+      await expect.poll(raised, { timeout: 4_000 }).toBeGreaterThan(0)
+    }).toPass({ timeout: 30_000 })
     expect(app.windows()).toHaveLength(2)
 
     // 8 — closing Schedules leaves the main window; opening it again gets a working port.
@@ -179,18 +212,19 @@ test('the toolbar opens Schedules; a row click selects in 3D; closing main close
   }
 })
 
-test('the demo building: many categories, and both themes side by side', async () => {
+/** The two windows beside each other, both themes. What it checked without a folder is in phase 3's. */
+test('the demo building, both themes side by side (SGVUE_SHOTS)', async () => {
+  const shots = process.env.SGVUE_SHOTS ? resolve(ROOT, process.env.SGVUE_SHOTS) : ''
+  test.skip(!shots, 'set SGVUE_SHOTS to a folder')
+  await mkdir(shots, { recursive: true })
   const { app, page } = await launch(dir)
   try {
-    await page.getByRole('button', { name: 'try the demo building →' }).click()
+    await page.getByRole('button', { name: DEMO }).click()
     await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
     const sched = await openSchedules(app, page)
     await expect.poll(() => railItems(sched).count()).toBeGreaterThan(3)
     await expect(sched.locator('tr.data').first()).toBeVisible()
 
-    const shots = process.env.SGVUE_SHOTS ? resolve(ROOT, process.env.SGVUE_SHOTS) : ''
-    if (!shots) return
-    await mkdir(shots, { recursive: true })
     await sched.locator('tr.data').nth(2).click()
     await expect(page.locator('[data-role="propcard"]')).toBeVisible()
     for (const theme of ['dark', 'light']) {
@@ -231,20 +265,15 @@ async function beside(page: Page, sched: Page): Promise<Buffer> {
   return Buffer.from(png, 'base64')
 }
 
-/** A control in the Schedules window by its `data-act` (and, optionally, more attributes). */
-const act = (win: Page, name: string, more = '') => win.locator(`[data-act="${name}"]${more}`)
-
 /** A view-bar chip by kind (v1.5.0, the table-first window): its popover opens under it. */
 const chip = (win: Page, kind: string, more = '') => act(win, 'vb-open', `[data-v="${kind}"]${more}`).first()
-/** The one popover, and a control inside it. */
-const pop = (win: Page) => win.locator('#popover')
-/** The Templates library (v1.5.0, phase 3): its card, and Use on one of its rows. */
-const library = (win: Page) => win.locator('.overlay-card[aria-label="Templates"]')
+/** Use, on one row of the Templates library (v1.5.0, phase 3). */
 async function useTemplate(win: Page, key: string): Promise<void> {
   if (!(await library(win).count())) await act(win, 'open-library').first().click()
   await library(win).locator(`[data-act="library-row"][data-id="${key}"]`).click()
   await library(win).locator('[data-act="library-use"]').click()
 }
+/** A control inside the one popover. */
 const inPop = (win: Page, name: string, more = '') => pop(win).locator(`[data-act="${name}"]${more}`)
 
 /**
@@ -393,6 +422,79 @@ test('phase 2: template → filter → group (itemise off) → a grouped row sel
     await again.keyboard.press('t')
     await expect(library(again)).toBeVisible()
     await again.keyboard.press('Escape')
+
+    // 9 — the view bar's one-click switches and the column menu, each by what the table does. The
+    // schedule arrives as a file, so what they start from is written here: the walls' Name and
+    // Level, sorted by Level, under two filters no wall can pass together.
+    const file = join(dir, 'controls.schedule.json')
+    const nameIs = (value: string) => ({ field: { kind: 'core', key: 'name' }, op: '=', value })
+    await writeFile(file, JSON.stringify({
+      version: 1,
+      name: 'Controls',
+      entity: ['IfcWall'],
+      columns: [{ field: { kind: 'core', key: 'name' } }, { field: { kind: 'core', key: 'storey' } }],
+      filters: [nameIs('Wall L1-1'), nameIs('Wall L2-1')],
+      filterLogic: 'and',
+      sort: [{ field: { kind: 'core', key: 'storey' }, dir: 'asc' }],
+      itemize: true,
+      grandTotal: false
+    }))
+    // Wide, so that both filters stand as chips of their own: a narrower bar folds one into `+1`.
+    await again.setViewportSize({ width: 1440, height: 860 })
+    await importAndUse(app, again, file, 'Controls')
+    const heads = again.locator('table.schedule thead th[data-defcol]')
+    const rows = again.locator('tr.data')
+    const levels = again.locator('tr.data td:nth-child(2)')
+    await expect(heads).toHaveText(['Name', 'Level'])
+
+    // ALL to ANY: from no wall to the two that pass one filter each — and with no filter, all four.
+    const pill = act(again, 'filter-logic')
+    await expect(pill).toHaveText('All')
+    await expect(rows).toHaveCount(0)
+    await pill.click()
+    await expect(pill).toHaveText('Any')
+    await expect(levels).toHaveText(['Level 1', 'Level 2'])
+    await expect(again.locator('.vcount b')).toHaveText('2')
+    for (const i of [1, 0]) {
+      await chip(again, 'filter', `[data-i="${i}"]`).click()
+      await inPop(again, 'filter-remove', `[data-i="${i}"]`).click()
+    }
+    await expect(pill).toHaveCount(0)
+    await expect(levels).toHaveText(['Level 1', 'Level 1', 'Level 2', 'Level 2'])
+
+    // A sort level's arrow turns the order round, and round again.
+    await act(again, 'sort-dir', '[data-i="0"]').click()
+    await expect(levels).toHaveText(['Level 2', 'Level 2', 'Level 1', 'Level 1'])
+    await act(again, 'sort-dir', '[data-i="0"]').click()
+    await expect(levels).toHaveText(['Level 1', 'Level 1', 'Level 2', 'Level 2'])
+
+    // Its group segment: a heading row for each level, and then none.
+    const group = act(again, 'sort-group', '[data-i="0"]')
+    await expect(again.locator('tr.group')).toHaveCount(0)
+    await group.click()
+    await expect(again.locator('tr.group')).toHaveText([/Level 1/, /Level 2/])
+    await expect(group).toHaveAttribute('aria-pressed', 'true')
+    await group.click()
+    await expect(again.locator('tr.group')).toHaveCount(0)
+    await expect(rows).toHaveCount(4)
+
+    // The column menu: Hide takes Level off the table and keeps its sort; the field picker's row
+    // shows it again; Remove takes it out, so the picker has nothing to show again.
+    await heading(again, 1).click()
+    await inPop(again, 'cm-hide', '[data-defcol="1"]').click()
+    await expect(heads).toHaveText(['Name'])
+    await expect(rows).toHaveText([/Wall L1-/, /Wall L1-/, /Wall L2-/, /Wall L2-/])
+    await again.keyboard.press('Escape')
+    await chip(again, 'picker', '[data-id="chip"]').click()
+    await inPop(again, 'cm-show', '[data-defcol="1"]').click()
+    await expect(heads).toHaveText(['Name', 'Level'])
+    await again.keyboard.press('Escape')
+    await heading(again, 1).click()
+    await inPop(again, 'col-remove', '[data-i="1"]').click()
+    await expect(heads).toHaveText(['Name'])
+    await chip(again, 'picker', '[data-id="chip"]').click()
+    await expect(pop(again).locator('.crow')).toHaveCount(1)
+    await again.keyboard.press('Escape')
   } finally {
     await app.close()
   }
@@ -492,7 +594,7 @@ test('phase 2 screenshots (SGVUE_SHOTS)', async () => {
   await mkdir(shots, { recursive: true })
   const { app, page } = await launch(dir)
   try {
-    await page.getByRole('button', { name: 'try the demo building →' }).click()
+    await page.getByRole('button', { name: DEMO }).click()
     await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
     const sched = await openSchedules(app, page)
     await sched.setViewportSize({ width: 1440, height: 860 })
@@ -609,8 +711,10 @@ async function itemOff(win: Page, row: ReturnType<Page['locator']>, name: string
 test('phase 3: two-way selection, multi-row, the row menu, the Model column, colour 3D by a column', async () => {
   test.setTimeout(240_000)
   const { app, page } = await launch(dir)
+  // Step 7 writes the machine's own clipboard: what was on it (its text) is put back afterwards.
+  const kept = await readClipboard(app)
   try {
-    await page.getByRole('button', { name: 'try the demo building →' }).click()
+    await page.getByRole('button', { name: DEMO }).click()
     await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
     const sched = await openSchedules(app, page)
     await sched.setViewportSize({ width: 1100, height: 560 })
@@ -626,6 +730,7 @@ test('phase 3: two-way selection, multi-row, the row menu, the Model column, col
 
     // 1 — four models are loaded, so the opening schedule starts with a Model column.
     await expect(heads.first()).toHaveText('Model')
+    await expect(rows.first()).toBeVisible()
 
     // 2 — select in 3D: the row is marked and scrolled into view. The beam is found by
     // clicking the table's last row once (the property card names it), then deselected in 3D,
@@ -746,7 +851,7 @@ test('phase 3: two-way selection, multi-row, the row menu, the Model column, col
     await rows.nth(0).click({ button: 'right' })
     await menuItem(sched, 'Copy GUIDs (2)').click()
     await expect(sched.locator('.toast')).toHaveText('Copied 2 GUIDs.')
-    const clip = await app.evaluate(({ clipboard }) => clipboard.readText())
+    const clip = await readClipboard(app)
     const shownGuids = await Promise.all(
       [0, 1].map(async (i) => ((await rows.nth(i).locator('td').last().textContent()) ?? '').trim())
     )
@@ -764,7 +869,7 @@ test('phase 3: two-way selection, multi-row, the row menu, the Model column, col
     // 8 — the Model column filters like any field. IfcWall is in two of the four models.
     await railItems(sched).filter({ hasText: 'IfcWall' }).click()
     const replace = sched.locator('.dlg[role="dialog"]').getByRole('button', { name: 'Replace' })
-    await replace.click({ timeout: 3_000 }).catch(() => undefined)
+    await replace.click()
     await expect(rows).toHaveCount(80)
     await expect(heads.first()).toHaveText('Model')
     const models = await rows.evaluateAll((trs) =>
@@ -857,6 +962,7 @@ test('phase 3: two-way selection, multi-row, the row menu, the Model column, col
     await expect(heads.first()).toHaveText('Model')
     expect(await wrap.evaluate((w) => w.scrollTop)).toBe(before)
   } finally {
+    await writeClipboard(app, kept)
     await app.close()
   }
 })
@@ -874,7 +980,7 @@ test('phase 3 screenshots (SGVUE_SHOTS)', async () => {
   await mkdir(shots, { recursive: true })
   const { app, page } = await launch(dir)
   try {
-    await page.getByRole('button', { name: 'try the demo building →' }).click()
+    await page.getByRole('button', { name: DEMO }).click()
     await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
     const sched = await openSchedules(app, page)
     await sched.setViewportSize({ width: 1180, height: 760 })
@@ -1371,18 +1477,8 @@ function tool(app: ElectronApplication, name: string, input: unknown): Promise<T
  */
 async function inTurn(app: ElectronApplication, _page: Page, name: string, input: unknown): Promise<ToolAnswer> {
   // Since 2026-11-07 the panel is the Ask Vee window: the question is typed there.
-  const vee = await veeWindow(app)
-  const send = vee.locator('button[data-part="send"]')
-  const before = (await toolResults(app)).length
-  await vee.locator('[data-role="chatinput"]').fill('Do it.')
-  await vee.locator('[data-role="chatinput"]').press('Enter')
-  await expect(send).toHaveAttribute('aria-label', 'Stop')
-  await liveTool(app, name, input)
-  await expect.poll(async () => (await toolResults(app)).length).toBe(before + 1)
-  const answer = (await toolResults(app))[before] as ToolAnswer
-  await emit(app, { type: 'done', text: 'Done.', rounds: 2 })
-  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
-  return answer
+  const { results } = await heldTurn(app, await veeWindow(app), 'Do it.', [[name, input]])
+  return results[0] as ToolAnswer
 }
 
 const ASK = 'button[data-tip^="Ask the assistant"]'
@@ -1563,20 +1659,8 @@ test('the assistant exports the open schedule through its Save dialog, and colou
       .poll(async () => (await tool(app, 'get_view_state', {})).result.schedule?.title)
       .toBe('Walls from chat')
 
-    // Each time main brings the Schedules window forward — the toolbar button's own route.
-    await app.evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows().find(
-        (b) => !b.isDestroyed() && !b.webContents.isDestroyed() && b.webContents.getURL().includes('schedule.html')
-      )!
-      const g = globalThis as unknown as { __raised: number }
-      g.__raised = 0
-      const focus = w.focus.bind(w)
-      w.focus = () => {
-        g.__raised++
-        focus()
-      }
-    })
-    const raised = (): Promise<number> => app.evaluate(() => (globalThis as unknown as { __raised: number }).__raised)
+    // Each time main brings the Schedules window forward.
+    const raised = await countRaises(app)
 
     // 2 — All saved schedules, with none saved: the menu's own rule refuses it, no dialog, and
     // the window is not raised.

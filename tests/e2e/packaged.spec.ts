@@ -21,10 +21,11 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { ROOT, statusText, TINY } from './helpers'
+import { linkFor, type SessionPayload } from '../../src/shared/session-codec'
+import { ROOT, statusText, TINY, removeDir, openPreferences } from './helpers'
 
 const WIN = process.platform === 'win32'
 /** The packaged tree electron-builder writes on this platform, and the three paths inside it. */
@@ -67,14 +68,8 @@ function shareLink(path: string, name: string): string {
     coords: { E: null, N: null, Z: null, angle: null },
     cam: null
   }
-  return (
-    'sgvue://s=' +
-    Buffer.from(JSON.stringify(payload), 'utf8')
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
-  )
+  // An older link's shape on purpose — `section`, with no `sections` — so it is not the type's.
+  return linkFor(payload as unknown as SessionPayload)
 }
 
 /**
@@ -104,6 +99,13 @@ async function asarHeader(path: string): Promise<AsarEntry> {
     await fh.close()
   }
 }
+
+/**
+ * The run's environment without a key in it: a developer's own `ANTHROPIC_API_KEY` would reach the
+ * app under test (`src/main/settings.ts` reads it). An empty one reads as none.
+ */
+const env = (more: Record<string, string> = {}): Record<string, string> =>
+  ({ ...process.env, ANTHROPIC_API_KEY: '', ...more }) as Record<string, string>
 
 /** With no installer built, every test here skips rather than failing. */
 const NO_APP = `no packaged app at ${APP} — run \`npm run ${WIN ? 'dist:win' : 'dist:mac'}\` first`
@@ -135,7 +137,7 @@ test('the packaged app opens a model from a share link, under the production CSP
   const app = await electron.launch({
     executablePath: EXECUTABLE,
     args: [`--user-data-dir=${userData}`],
-    env: { ...process.env, SGVUE_LINK: shareLink(TINY, 'tiny.ifc') } as Record<string, string>
+    env: env({ SGVUE_LINK: shareLink(TINY, 'tiny.ifc') })
   })
   const logs: string[] = []
   try {
@@ -165,21 +167,7 @@ test('the packaged app opens a model from a share link, under the production CSP
 
     // 5 — Preferences opens from the **real** application menu, the one item the fidelity
     // contract's allowed deviations put there.
-    const clicked = await app.evaluate(({ Menu }) => {
-      const walk = (items: Electron.MenuItem[]): Electron.MenuItem | null => {
-        for (const item of items) {
-          if (item.label === 'Preferences…') return item
-          const found = item.submenu ? walk(item.submenu.items) : null
-          if (found) return found
-        }
-        return null
-      }
-      const item = walk(Menu.getApplicationMenu()!.items)
-      if (!item) return false
-      item.click()
-      return true
-    })
-    expect(clicked).toBe(true)
+    await openPreferences(app)
     await expect(page.locator('[data-role="prefs"]')).toBeVisible()
     await expect(page.locator('[data-role="prefs"]')).toHaveAttribute('aria-modal', 'true')
     await expect(page.getByText('Anthropic API key')).toBeVisible()
@@ -200,7 +188,7 @@ test('the packaged app opens a model from a share link, under the production CSP
     )
   } finally {
     await app.close()
-    await rm(userData, { recursive: true, force: true })
+    await removeDir(userData)
   }
 })
 
@@ -227,7 +215,7 @@ test('the packaged app opens the 137.9 MB model, and these are its numbers', asy
   const app = await electron.launch({
     executablePath: EXECUTABLE,
     args: [`--user-data-dir=${userData}`],
-    env: { ...process.env, SGVUE_LINK: shareLink(model, basename(model)) } as Record<string, string>
+    env: env({ SGVUE_LINK: shareLink(model, basename(model)) })
   })
   try {
     const page = await app.firstWindow()
@@ -273,7 +261,7 @@ test('the packaged app opens the 137.9 MB model, and these are its numbers', asy
     expect(sorted[0]).toBeGreaterThan(0)
   } finally {
     await app.close()
-    await rm(userData, { recursive: true, force: true })
+    await removeDir(userData)
   }
 })
 
@@ -336,7 +324,7 @@ test('the packaged app opens a .sgvue named in its launch argv', async () => {
   }
   file.models[0] = { ...file.models[0], name: basename(TINY), relPath: null, absPath: resolve(TINY), size: (await stat(TINY)).size }
   await writeFile(project, JSON.stringify(file), 'utf8')
-  const app = await electron.launch({ executablePath: EXECUTABLE, args: [`--user-data-dir=${userData}`, project] })
+  const app = await electron.launch({ executablePath: EXECUTABLE, args: [`--user-data-dir=${userData}`, project], env: env() })
   try {
     await app.firstWindow()
     await expect
@@ -344,6 +332,6 @@ test('the packaged app opens a .sgvue named in its launch argv', async () => {
       .toMatch(/^argv launch( •)? — SGVue$/)
   } finally {
     await app.close()
-    await rm(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })

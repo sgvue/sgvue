@@ -2,9 +2,10 @@
  * 2026-11-24 — a formula may use another calculated column by its name, and calculated names are
  * unique. The built app, the demo building, the real Schedules window: a chained column's cells,
  * a rename carried into the formula that uses it, a duplicate name refused in the editor and in
- * the column menu's heading box, a loop marked bad on both members, and undo. 2026-11-25: a
- * calculated column's heading box refusing another column's heading (F1), and a model heading
- * typed through another column's heading refused, then landing (F2).
+ * the column menu's heading box, a loop marked bad on both members, undo, and a deleted calculated
+ * value taking its filter and its sort level with it. 2026-11-25: a calculated column's heading box
+ * refusing another column's heading (F1), and a model heading typed through another column's
+ * heading refused, then landing (F2).
  *
  * No live AI call: the schedule arrives the way a schedule file does — the library's Import (the
  * native Open dialog stubbed in main, as `vee-column-dot.spec.ts` does) and Use — built from the
@@ -13,11 +14,11 @@
  *
  * Run it only through `node scripts/safe-e2e.cjs` (`npm run test:e2e`).
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEMO, launch, openSchedulesWindow, ROOT } from './helpers'
+import { DEMO, launch, openSchedulesWindow, ROOT, act, pop, heading, importAndUse, removeDir } from './helpers'
 
 const FIXTURE = join(ROOT, 'tests/fixtures/compat/current/calculated.schedule.json')
 
@@ -28,31 +29,9 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
-const act = (win: Page, name: string, more = '') => win.locator(`[data-act="${name}"]${more}`)
-const pop = (win: Page) => win.locator('#popover')
-const library = (win: Page) => win.locator('.overlay-card[aria-label="Templates"]')
-const heading = (win: Page, i: number) => win.locator(`table.schedule thead th[data-defcol="${i}"]`)
-
-async function answerOpen(app: ElectronApplication, path: string): Promise<void> {
-  await app.evaluate(({ dialog }, p) => {
-    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [p] })) as typeof dialog.showOpenDialog
-  }, path)
-}
-
-async function importAndUse(app: ElectronApplication, sched: Page, path: string, name: string): Promise<void> {
-  await answerOpen(app, path)
-  await act(sched, 'open-library').first().click()
-  await library(sched).locator('[data-act="import-schedule"]').click()
-  await expect(sched.locator('.toast')).toHaveText(`Imported “${name}” into Mine.`)
-  await library(sched).locator('[data-act="library-use"]').click()
-  const replace = sched.locator('.dlg').getByRole('button', { name: 'Replace' })
-  if (await replace.isVisible().catch(() => false)) await replace.click()
-  await expect(library(sched)).toHaveCount(0)
-  await expect(sched.locator('.schedule-title')).toHaveText(name)
-}
 
 /** The first data rows' cells in columns `a` and `b`, as numbers (thousands separators dropped). */
 const pairs = (win: Page, a: number, b: number) =>
@@ -115,6 +94,7 @@ test('a formula naming another calculated column: cells, rename, duplicate names
     await sched.keyboard.press('Escape')
     await expect(heading(sched, DOUBLE)).toContainText('Twice width')
     const after = (await pairs(sched, DOUBLE, PLUS)).filter(([d]) => Number.isFinite(d))
+    expect(after).toHaveLength(rows.length)
     for (const [d, p] of after) expect(Math.abs(p - d * 1.1)).toBeLessThan(0.01 * Math.max(1, d))
 
     // 4 — undo puts back the old name and the old formula in one step.
@@ -171,6 +151,30 @@ test('a formula naming another calculated column: cells, rename, duplicate names
     expect(blank).toEqual(['', ''])
     await act(sched, 'undo').click()
     await expect(sched.locator('table.schedule tbody tr.data').first().locator('td').nth(PLUS)).not.toHaveText('')
+
+    // 7 — a calculated value deleted in the editor takes what used it along: its column, the sort
+    // level on it and the filter on it, which here let no row through.
+    const data = sched.locator('table.schedule tbody tr.data')
+    const all = await data.count()
+    const [filters, sorts] = [sched.locator('.viewbar .vchip.filter'), sched.locator('.viewbar .vchip.sort')]
+    await heading(sched, PLUS).click()
+    await pop(sched).locator('[data-act="cm-sort"][data-v="desc"]').click()
+    await expect(sorts).toHaveText('Plus')
+    await pop(sched).locator('[data-act="cm-filter"]').click()
+    await pop(sched).locator('[data-act="filter-op"]').selectOption('>')
+    await pop(sched).locator('[data-act="filter-value"]').fill('999999')
+    await expect(filters).toContainText('Plus')
+    await expect(data).toHaveCount(0)
+    await sched.keyboard.press('Escape')
+    await heading(sched, PLUS).click()
+    await pop(sched).locator('[data-act="open-calc"]').click()
+    await act(sched, 'calc-remove', '[data-id="calc2"]').click()
+    await expect(sched.locator('.subcard[data-id="calc2"]')).toHaveCount(0)
+    await sched.keyboard.press('Escape')
+    await expect(heading(sched, PLUS)).toHaveCount(0)
+    await expect(sorts).toHaveCount(0)
+    await expect(filters).toHaveCount(0)
+    await expect(data).toHaveCount(all)
   } finally {
     await app.close()
   }

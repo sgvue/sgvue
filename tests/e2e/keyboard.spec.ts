@@ -10,10 +10,10 @@
  * the tree has two groups and six rows — small enough to name every node in an assertion.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DROP_COPY, launch, TINY, veeWindow } from './helpers'
+import { DROP_COPY, launch, TINY, veeWindow, removeDir, openPreferences } from './helpers'
 
 /** What the browser says has focus, as `<role>:<data-tree-key or text>`. */
 const focused = (page: Page): Promise<string> =>
@@ -40,7 +40,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await app.close()
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
 test('the element tree is a tree, and the arrow keys walk it', async () => {
@@ -139,6 +139,30 @@ test('the context menu is a menu, traps focus, and gives it back on Escape', asy
   expect(await focused(page)).toBe(`treeitem:${key}`)
 })
 
+test('Hide and Isolate in the context menu change what is visible, and Show all hidden puts it back', async () => {
+  const tree = page.locator('[role="tree"]')
+  const walls = tree.locator('[role="treeitem"][data-tree-key="g:IfcWall"]')
+  if ((await walls.getAttribute('aria-expanded')) !== 'true') await walls.click()
+  const row = tree.locator('[role="treeitem"][aria-level="2"]').first()
+  const visible = page.locator('[data-role="statusbar"] span[title="visible / total elements"]')
+  await expect(visible).toHaveText('6 / 6')
+
+  /** One item of the row's menu, by its whole label: `Hide` is also how `Hide similar entity` starts. */
+  const choose = async (label: string): Promise<void> => {
+    await row.click({ button: 'right' })
+    await page.locator('[role="menu"] [role="menuitem"]', { has: page.getByText(label, { exact: true }) }).click()
+    await expect(page.locator('[role="menu"]')).toHaveCount(0)
+  }
+  await choose('Hide')
+  await expect(visible).toHaveText('5 / 6')
+  await choose('Show all hidden')
+  await expect(visible).toHaveText('6 / 6')
+  await choose('Isolate')
+  await expect(visible).toHaveText('1 / 6')
+  await choose('Show all hidden')
+  await expect(visible).toHaveText('6 / 6')
+})
+
 test('a menu opened low in the window is lifted by exactly what it overflows', async () => {
   const innerHeight = await page.evaluate(() => window.innerHeight)
   const stage = (await page.locator('[data-role="viewport"]').boundingBox())!
@@ -178,21 +202,7 @@ test('a menu opened low in the window is lifted by exactly what it overflows', a
 })
 
 test('Preferences is a labelled modal that takes focus and returns it', async () => {
-  const opened = await app.evaluate(({ Menu }) => {
-    const walk = (items: Electron.MenuItem[]): Electron.MenuItem | null => {
-      for (const item of items) {
-        if (item.label === 'Preferences…') return item
-        const found = item.submenu ? walk(item.submenu.items) : null
-        if (found) return found
-      }
-      return null
-    }
-    const item = walk(Menu.getApplicationMenu()!.items)
-    if (!item) return false
-    item.click()
-    return true
-  })
-  expect(opened).toBe(true)
+  await openPreferences(app)
 
   const dialog = page.locator('[data-role="prefs"]')
   await expect(dialog).toBeVisible()

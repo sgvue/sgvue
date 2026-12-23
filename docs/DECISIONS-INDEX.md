@@ -364,5 +364,6 @@ An index. **The full log — the alternatives, the reasoning and the measurement
 - 2026-12-22 — **a parser that aborts is replaced, and each open model keeps the parser that read it**: a damaged file can drive web-ifc to its 4 GB limit, and that memory never shrinks
 - 2026-12-22 — **the rest of the review: failures are said, held requests are rebased, groups stay whole**: `rebasePatch` applies only what a held patch changed; `groupRanks` orders rows by the label a group breaks on; a deleted calculated value takes its filters and sort levels
 - 2026-12-22 — **Electron 44.13.3, and three fuses off or on in the shipped executable**: no run-as-Node, no `NODE_OPTIONS`, code from `app.asar` alone; `--inspect` stays for the packaged tests
+- 2026-12-23 — **the end-to-end suite runs in parts**: with no spec named, `safe-e2e.cjs` runs consecutive guarded parts under unchanged limits, the last taking every spec not named; a build of another version is refused
 
 A new decision is recorded as **one line here and a full row in `docs/DECISIONS.md`**.

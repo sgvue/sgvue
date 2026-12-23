@@ -14,10 +14,10 @@
  * test:e2e` is. Never run it any other way — see `CLAUDE.md` for the three kernel panics.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { DROP_COPY, launch, readSession, ROOT, statusText } from './helpers'
+import { DROP_COPY, launch, readSession, ROOT, statusText, removeDir } from './helpers'
 
 const MODEL = process.env.SGVUE_IFC ? resolve(ROOT, process.env.SGVUE_IFC) : ''
 
@@ -36,8 +36,17 @@ const stageText = (page: Page): Promise<string> =>
     return found[found.length - 1] || ''
   })
 
+let dir = ''
+
+test.beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'sgvue-big-'))
+})
+
+test.afterEach(async () => {
+  await removeDir(dir)
+})
+
 test('opens a real model through the whole pipeline, then again from Recent', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sgvue-big-'))
   const bytes = (await stat(MODEL)).size
   console.log(`\n[big] ${MODEL} — ${(bytes / 1048576).toFixed(1)} MB`)
 
@@ -46,13 +55,14 @@ test('opens a real model through the whole pipeline, then again from Recent', as
   // ── run 1: open it ──────────────────────────────────────────────────────
   {
     const { app, page } = await launch(dir, { SGVUE_OPEN_PATHS: MODEL })
+    let poll: ReturnType<typeof setInterval> | undefined
     try {
       const t0 = Date.now()
       await page.getByText(DROP_COPY).click()
 
       // Every stage transition, as the person sees it.
       const seen = new Map<string, number>()
-      const poll = setInterval(() => {
+      poll = setInterval(() => {
         void stageText(page)
           .then((s) => {
             if (s && !seen.has(s)) seen.set(s, Date.now() - t0)
@@ -104,6 +114,7 @@ test('opens a real model through the whole pipeline, then again from Recent', as
       console.log(`[big] hidden after the storey click: ${JSON.stringify(after.payload.storeyVis)}`)
       console.log(`[big] status bar now: ${await statusText(page)}`)
     } finally {
+      clearInterval(poll)
       await app.close()
     }
   }
@@ -139,6 +150,4 @@ test('opens a real model through the whole pipeline, then again from Recent', as
       await app.close()
     }
   }
-
-  await rm(dir, { recursive: true, force: true })
 })

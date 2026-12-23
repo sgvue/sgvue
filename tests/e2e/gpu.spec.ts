@@ -11,7 +11,7 @@
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir, uptime } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -22,7 +22,7 @@ import {
   parseDirectXAdapters,
   type DxAdapter
 } from '../../src/main/gpu-choice'
-import { launch } from './helpers'
+import { launch, removeDir, openPreferences } from './helpers'
 
 const WIN = process.platform === 'win32'
 
@@ -75,7 +75,7 @@ test.beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'sgvue-e2e-gpu-'))
 })
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
 test('Windows: NVIDIA by default, Intel when a development build names it, then NVIDIA again', async () => {
@@ -136,11 +136,7 @@ test('Windows: a GPU crash with the switch on is recorded, the next launch asks 
       await expect(page.locator('[data-role="landing"]')).toBeVisible()
       expect(await asks(app)).toBe(false)
       // 3 — off and on again in Preferences forgets the failure.
-      await app.evaluate(({ Menu }) => {
-        for (const top of Menu.getApplicationMenu()!.items) {
-          for (const sub of top.submenu?.items ?? []) if (sub.label === 'Preferences…') sub.click()
-        }
-      })
+      await openPreferences(app)
       const box = page.locator('[data-role="prefs"]').getByLabel('Prefer NVIDIA graphics when available')
       await box.click()
       await expect(box).not.toBeChecked()
@@ -170,11 +166,7 @@ test('Windows: Preferences carries the checkbox, on by default, and unticking it
   const { app, page } = await launch(dir)
   try {
     await expect(page.locator('[data-role="landing"]')).toBeVisible()
-    await app.evaluate(({ Menu }) => {
-      for (const top of Menu.getApplicationMenu()!.items) {
-        for (const sub of top.submenu?.items ?? []) if (sub.label === 'Preferences…') sub.click()
-      }
-    })
+    await openPreferences(app)
     const box = page.locator('[data-role="prefs"]').getByLabel('Prefer NVIDIA graphics when available')
     await expect(box).toBeChecked()
     // A click, not `uncheck()`: the box is controlled by what main saved, so it turns over when

@@ -17,11 +17,11 @@
  * held and each call is sent over the real channel (`helpers.ts`).
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { THIN_SPACE as T } from '../../src/shared/fmt'
-import { DROP_COPY, emit, holdTurns, launch, readSession, ROOT, statusText, tool, toolResults, veeIsOpen, veeWindow } from './helpers'
+import { DROP_COPY, holdTurns, launch, readSession, ROOT, statusText, veeIsOpen, veeWindow, removeDir, heldTurn } from './helpers'
 
 const FEET = join(ROOT, 'tests/fixtures/feet.ifc')
 const ASK = 'button[data-tip^="Ask the assistant"]'
@@ -33,22 +33,12 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
-/** One held turn: the question, each call run by the app's own executor, the reply. */
-async function turn(app: ElectronApplication, page: Page, question: string, calls: [string, unknown][]): Promise<unknown[]> {
-  const send = page.locator('button[data-part="send"]')
-  const before = (await toolResults(app)).length
-  await page.locator('[data-role="chatinput"]').fill(question)
-  await page.locator('[data-role="chatinput"]').press('Enter')
-  await expect(send).toHaveAttribute('aria-label', 'Stop')
-  for (const [name, input] of calls) await tool(app, name, input)
-  await expect.poll(async () => (await toolResults(app)).length).toBe(before + calls.length)
-  await emit(app, { type: 'done', text: 'Done.', rounds: 2 })
-  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
-  return (await toolResults(app)).slice(before).map((r) => r.result)
-}
+/** What each call of one held turn answered. */
+const results = async (app: ElectronApplication, vee: Page, question: string, calls: [string, unknown][]): Promise<unknown[]> =>
+  (await heldTurn(app, vee, question, calls)).results.map((r) => r.result)
 
 /** Every label the 3D overlay draws, as text — every kind of space read as one plain space. */
 const overlayTexts = async (page: Page): Promise<string[]> =>
@@ -88,11 +78,11 @@ test('a model in feet boots in ft, every readout follows, and the card’s mm pu
     await page.locator(ASK).click()
     const vee = await veeWindow(app)
     await holdTurns(app)
-    const [found] = (await turn(app, vee, 'Where is the slab?', [
+    const [found] = (await results(app, vee, 'Where is the slab?', [
       ['query_sql', { sql: "SELECT e.id FROM element e WHERE e.name = 'Slab L1' LIMIT 1" }]
     ])) as { rows: number[][] }[]
     const id = found.rows[0][0]
-    const [placed] = (await turn(app, vee, 'Measure from the top of it.', [
+    const [placed] = (await results(app, vee, 'Measure from the top of it.', [
       ['manage_markups', { op: 'place_measure', id, at: 'top' }]
     ])) as { placed: boolean; measure: Record<string, unknown> }[]
     expect(placed.placed).toBe(true)

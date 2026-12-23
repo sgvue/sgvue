@@ -30,12 +30,12 @@
  * Phase 4 (the same day) — the second test: the chat table's `copy csv`. The design's line for
  * it (`SGVue.dc.html:2029`) called the clipboard API this app always refuses, so the control
  * copied nothing; it goes through the store's `copyTable` and `copyText` now. In the built app:
- * the user's click puts exactly the table's CSV on the clipboard and says nothing, as designed
- * (the control has no flash); a click nobody made copies nothing, and the panel's status line
- * says so.
+ * the user's click puts exactly the table's CSV on the clipboard, and the table card flashes
+ * `copied` beside the control (since 2026-11-08); a click nobody made copies nothing, and both the
+ * flash (`couldn’t copy`) and the panel's status line say so.
  */
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tableCsv } from '../../src/renderer/state/selectors/chat'
@@ -43,18 +43,18 @@ import {
   DROP_COPY,
   HIGH_FIRST,
   TINY,
-  emit,
   holdTurns,
   launch,
-  readSession,
   statusText,
-  tool,
-  toolResults,
   veeWindow,
-  type ToolAnswer
+  DEMO,
+  heldTurn,
+  removeDir,
+  sessionModels,
+  readClipboard,
+  writeClipboard
 } from './helpers'
 
-const DEMO = 'try the demo building →'
 const ASK = 'button[data-tip^="Ask the assistant"]'
 /** The Viewpoints card's "copy link to this state" (`SGVue.dc.html`, by its own tooltip). */
 const COPY_LINK = 'button[data-tip^="A link that reopens"]'
@@ -75,7 +75,7 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await rm(dir, { recursive: true, force: true })
+  await removeDir(dir)
 })
 
 /** Every string in an answer, at any depth. */
@@ -87,39 +87,6 @@ const located = (v: unknown): string[] => strings(v).filter((s) => /[\\/]|sgvue:
 
 /** A reply's confirm button — `Apply`, or the action it names — on its consent card (2026-11-08). */
 const apply = (row: Locator): Locator => row.locator('[data-role="consent"] button.vm-go')
-
-const sessionModels = (userData: string) => async (): Promise<unknown> => {
-  try {
-    return (await readSession(userData)).payload.models
-  } catch {
-    return null
-  }
-}
-
-/**
- * One whole turn over the held channels: the question, each call run by the app's own executor
- * and answered, the reply. Returns the reply's row once it rests, and the answers.
- */
-async function turn(
-  app: ElectronApplication,
-  page: Page,
-  question: string,
-  calls: [string, unknown][],
-  reply: string
-): Promise<{ row: Locator; results: ToolAnswer[] }> {
-  const send = page.locator('button[data-part="send"]')
-  const before = (await toolResults(app)).length
-  await page.locator('[data-role="chatinput"]').fill(question)
-  await page.locator('[data-role="chatinput"]').press('Enter')
-  await expect(send).toHaveAttribute('aria-label', 'Stop')
-  for (const [name, input] of calls) await tool(app, name, input)
-  await expect.poll(async () => (await toolResults(app)).length).toBe(before + calls.length)
-  await emit(app, { type: 'done', text: reply, rounds: 2 })
-  await expect(send).toHaveAttribute('aria-label', 'Send (Enter)')
-  const row = page.locator('[data-role="chatlog"] > [data-row]').last()
-  await expect(row).not.toHaveAttribute('aria-hidden', 'true')
-  return { row, results: (await toolResults(app)).slice(before) }
-}
 
 /**
  * The panel open and main's turn handlers held. Since 2026-11-07 the panel is the Ask Vee
@@ -155,9 +122,8 @@ const clickFromMain = (app: ElectronApplication, pick: string, where: 'main' | '
 
 test('the clipboard: the designed copy really copies, a click nobody made copies nothing, and a request waits for the user’s Apply', async () => {
   const { app, page } = await launch(dir)
-  const clipboard = (): Promise<string> => app.evaluate(({ clipboard }) => clipboard.readText())
-  const setClipboard = (text: string): Promise<void> =>
-    app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text)
+  const clipboard = (): Promise<string> => readClipboard(app)
+  const setClipboard = (text: string): Promise<void> => writeClipboard(app, text)
   // The machine's own clipboard is what this is about: put back what was on it afterwards.
   const kept = await clipboard()
   try {
@@ -186,7 +152,7 @@ test('the clipboard: the designed copy really copies, a click nobody made copies
 
     // ── 3. the assistant asks: the designed row, and the clipboard exactly as it was ──
     const vee = await openChat(app, page)
-    const first = await turn(
+    const first = await heldTurn(
       app,
       vee,
       'Copy a link to this view.',
@@ -210,14 +176,13 @@ test('the clipboard: the designed copy really copies, a click nobody made copies
     // request is spent all the same: it is taken once, by whatever clicked.
     await idle(page)
     expect(await clickFromMain(app, LAST_APPLY, 'vee')).toBe(true)
-    await page.waitForTimeout(600)
-    expect(await clipboard()).toBe(SENTINEL)
     await expect(vee.getByText(REFUSED, { exact: true })).toBeVisible()
+    expect(await clipboard()).toBe(SENTINEL)
     await expect(apply(first.row)).toHaveCount(0)
     await expect(copy).toHaveText('copy link to this state')
 
     // ── 4. asked again, and this time the user clicks: now, and only now, it is copied ──
-    const second = await turn(
+    const second = await heldTurn(
       app,
       vee,
       'Ask me again.',
@@ -234,7 +199,7 @@ test('the clipboard: the designed copy really copies, a click nobody made copies
     await expect(apply(second.row)).toHaveCount(0)
     await expect(vee.getByText(REFUSED, { exact: true })).toHaveCount(0)
   } finally {
-    await app.evaluate(({ clipboard }, text) => (text ? clipboard.writeText(text) : clipboard.clear()), kept)
+    await setClipboard(kept)
     await app.close()
   }
 })
@@ -242,11 +207,10 @@ test('the clipboard: the designed copy really copies, a click nobody made copies
 /** The newest reply's `copy csv`, as a script finds it. */
 const LAST_COPY_CSV = `[...document.querySelectorAll('[data-role="chatlog"] > [data-row] button')].filter((b) => b.textContent.trim() === 'copy csv').pop()`
 
-test('the chat table’s copy csv: the user’s click puts the table on the clipboard as CSV and says nothing; a click nobody made copies nothing and says so', async () => {
+test('the chat table’s copy csv: the user’s click puts the table on the clipboard as CSV and the card says so; a click nobody made copies nothing and says so', async () => {
   const { app, page } = await launch(dir)
-  const clipboard = (): Promise<string> => app.evaluate(({ clipboard }) => clipboard.readText())
-  const setClipboard = (text: string): Promise<void> =>
-    app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text)
+  const clipboard = (): Promise<string> => readClipboard(app)
+  const setClipboard = (text: string): Promise<void> => writeClipboard(app, text)
   // The machine's own clipboard is what this is about: put back what was on it afterwards.
   const kept = await clipboard()
   try {
@@ -258,7 +222,7 @@ test('the chat table’s copy csv: the user’s click puts the table on the clip
     await setClipboard(SENTINEL)
 
     // A reply that carries a table: the design's own, from `summarize_elements`.
-    const asked = await turn(
+    const asked = await heldTurn(
       app,
       vee,
       'How many elements are on each level?',
@@ -292,7 +256,7 @@ test('the chat table’s copy csv: the user’s click puts the table on the clip
     // The turn itself copied nothing.
     expect(await clipboard()).toBe(SENTINEL)
 
-    // ── 1. the user's click: the table, as CSV, exactly — and nothing said ──
+    // ── 1. the user's click: the table, as CSV, exactly — the card's flash says so, the status line nothing ──
     await copy.click()
     await expect.poll(clipboard).not.toBe(SENTINEL)
     // (Line by line: the Windows clipboard stores a line break as CRLF.)
@@ -310,10 +274,10 @@ test('the chat table’s copy csv: the user’s click puts the table on the clip
     await setClipboard(SENTINEL)
     await idle(page)
     expect(await clickFromMain(app, LAST_COPY_CSV, 'vee')).toBe(true)
-    await page.waitForTimeout(600)
-    expect(await clipboard()).toBe(SENTINEL)
-    await expect(status).toHaveText(REFUSED)
+    // The flash first: it is gone after 1.4 s, and the status line stays.
     await expect(flash).toHaveText('couldn’t copy')
+    await expect(status).toHaveText(REFUSED)
+    expect(await clipboard()).toBe(SENTINEL)
 
     // ── 3. the user's click again: copied, and the sentence that no longer holds is gone ──
     await copy.click()
@@ -321,7 +285,7 @@ test('the chat table’s copy csv: the user’s click puts the table on the clip
     expect((await clipboard()).split(/\r?\n/)).toEqual(expected.split('\n'))
     await expect(status).toHaveCount(0)
   } finally {
-    await app.evaluate(({ clipboard }, text) => (text ? clipboard.writeText(text) : clipboard.clear()), kept)
+    await setClipboard(kept)
     await app.close()
   }
 })
@@ -350,7 +314,7 @@ test('a recent file is asked for by name and loaded by the user’s Apply; an un
     await expect(side.getByText('high-first.ifc')).toHaveCount(0)
     const vee = await openChat(app, page)
 
-    const asked = await turn(
+    const asked = await heldTurn(
       app,
       vee,
       'Open the other model again.',
@@ -384,7 +348,7 @@ test('a recent file is asked for by name and loaded by the user’s Apply; an un
     // ── an unload: the sidebar's own strip is raised, and its `delete` is the user's ──
     const strip = side.locator('[role="dialog"][aria-modal="false"]')
     await expect(strip).toHaveCount(0)
-    const unload = await turn(
+    const unload = await heldTurn(
       app,
       vee,
       'Unload high-first.',
@@ -414,7 +378,7 @@ test('the Open dialog is only raised: the user’s pick loads, and the tool is t
     await expect.poll(() => statusText(page), { timeout: 20_000 }).toContain('412 / 412')
     const vee = await openChat(app, page)
 
-    const asked = await turn(
+    const asked = await heldTurn(
       app,
       vee,
       'Open my own model.',

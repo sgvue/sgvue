@@ -4,6 +4,32 @@
 > 2026-10-05) refer to the project's private history and do not resolve in this repository;
 > later ones do.
 
+## 2026-12-23 — the end-to-end suite reviewed: tests that proved nothing fixed, new paths covered, run in parts
+
+**Did.** Owner: *"Review e2e tests see if there is anything broken, inconsistent, uncovered, inefficient. Fixes them
+first."* **Fixed:** assertions that could not fail (a chat-log locator that matched nothing, a
+swallowed click on a question that must appear, "at most one window" after a click that may be lost, a second pick
+of the same file, a banner watcher that stopped with the frames); `settledShot` returning a moving picture; a failed
+launch leaving its window open; Copy GUIDs overwriting the user's clipboard; `project-positions` writing three models
+before it skipped. **Shared** in `tests/e2e/helpers.ts`: temp-folder removal that waits out a Windows file lock, one
+held-turn helper that waits for its own turn, the menu, clipboard, Open-dialog and schedule-import helpers; a covered
+window keeps drawing (`keep-drawing.cjs`). **New coverage:** closing over unsaved changes and Save Project As…; the
+Filter card; a share link arriving while the app runs, and one to a changed file; Hide / Isolate / Show all from the
+context menu; an API key stored encrypted (Windows); a held request applied over a later change; a deleted calculated
+value; the Schedules bar's ALL / ANY, sort direction and group switches and the column menu's hide / show / remove.
+**`npm run test:e2e` runs in parts** and refuses a build of another version (`docs/DECISIONS.md`, 2026-12-23).
+**How it was checked:** the unit tests of the split and the version check first and seen failing; typecheck, lint,
+privacy and `npm test` clean (5 520 passed, 6 skipped); review, two rounds. The first window run on Windows 11 had
+three failures, each a mistake in a new or changed test; the last, on the final build, is clean in one command: 82
+passed, 10 skipped, 670 s in four parts, peak 378 MB a process, nothing survived. `project-positions.spec.ts`, which
+only a dev-tools build runs, passed on one, 2 of 2, before the app fix below. **App bug found by a new test, and fixed**
+(the owner: *"fix the share link file name bug"*): a share link opened over a model replaced the list of file names, so
+that model's row lost its own; the names of open files are kept (`state/shell.ts`, `applySession`), with a unit test
+seen failing first and the window test. **Installer:** `dist:win` built and its unpacked app passed `packaged.spec.ts`;
+it is still numbered 1.7.0, though it holds the unreleased changes. **Open:** the smoke update-notice test keeps one
+"no notice" value of three (`updates.test.ts` has the others); no test drops a file on the window; the macOS side of
+the parts, Ctrl-C in a run of parts, and the Mac disk images were not run.
+
 ## 2026-11-25 — SGVue 1.7.0 published; the installer keeps the user's API key
 
 **Did.** Version 1.7.0 — `package.json`, `docs/releases/1.7.0.md`, `CHANGELOG.md`, `docs/SYSTEM_SPEC.md` §1 — for

@@ -5,6 +5,11 @@
  *
  *   node scripts/safe-e2e.cjs [playwright args…]
  *
+ * **With no spec named it runs the whole suite in parts** (2026-12-23): one run of everything does
+ * not finish inside SGVUE_MAX_SECONDS on Windows. Each part is this script again with that part's
+ * specs — its own snapshot, limits and survivor sweep — one after another, never two at once.
+ * Options such as `--grep` go to every part. `scripts/lib/e2e-parts.cjs` has the split.
+ *
  * `scripts/safe-run.cjs` guards an Electron *this repository starts*. Playwright starts its
  * own, several times, and the in-process guard (`scripts/lib/electron-guard.cjs`) cannot be
  * installed in them — so the same footprint / pressure / time limits are applied from outside
@@ -40,15 +45,88 @@
  * Limits (overridable): SGVUE_MAX_GPU_MB 2500 · SGVUE_MAX_TOTAL_MB 9000 · SGVUE_MAX_SECONDS 600.
  * It writes nothing to disk.
  */
-const { spawn } = require('node:child_process')
-const { existsSync } = require('node:fs')
+const { spawn, spawnSync } = require('node:child_process')
+const { existsSync, readdirSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
+const { hasSpecArg, runParts, splitParts, staleBuild } = require('./lib/e2e-parts.cjs')
 
 const WIN = process.platform === 'win32'
 const win = WIN ? require('./lib/win-procs.cjs') : null
 const mac = WIN ? null : require('./lib/mac-procs.cjs')
 
 const ROOT = join(__dirname, '..')
+
+/* ─────────────────────────── no spec named: the suite in parts ─────────────────────────── */
+
+async function wholeSuite(flags) {
+  // Every part rewrites Playwright's record of the last run, so the later parts would find no failure
+  // in it and pass without running anything.
+  if (flags.some((f) => f.startsWith('--last-failed'))) {
+    console.error('[safe-e2e] REFUSED: --last-failed needs a spec named — the suite runs in parts')
+    return 64
+  }
+  // Every part may match nothing (`--pass-with-no-tests` below), so a `--grep` that matches
+  // nothing at all is caught here. `--list` only reads the specs; it starts no Electron.
+  if (flags.length) {
+    const cli = join(ROOT, 'node_modules/@playwright/test/cli.js')
+    const listed = spawnSync(
+      process.execPath,
+      [cli, 'test', '--config', 'playwright.config.ts', ...flags, '--list'],
+      { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true }
+    )
+    if (listed.status !== 0) {
+      console.error(`[safe-e2e] no test matches: ${flags.join(' ')}`)
+      return 1
+    }
+  }
+  let child = null
+  let stopped = false
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      stopped = true
+      // On Windows a Ctrl-C reaches every process of the console, the part's own guard included,
+      // and killing that guard from here would cost the run its survivor sweep.
+      if (!WIN && child) child.kill(sig)
+    })
+  }
+  const parts = splitParts(readdirSync(join(ROOT, 'tests/e2e')))
+  const seconds = {}
+  const { code, results } = await runParts(parts, (part) => {
+    if (stopped) return Promise.resolve(130)
+    const at = parts.indexOf(part) + 1
+    console.log(`\n[safe-e2e] part ${at} of ${parts.length}, ${part.name}: ${part.specs.join(' ')}`)
+    const from = Date.now()
+    return new Promise((done) => {
+      const ended = (c) => {
+        seconds[part.name] = Math.round((Date.now() - from) / 1000)
+        // Anything over 1 stops the parts; an interrupted one must, whatever its guard returned.
+        done(stopped ? 130 : (c ?? 70))
+      }
+      const specs = part.specs.map((f) => `tests/e2e/${f}`)
+      child = spawn(process.execPath, [__filename, ...specs, ...flags, '--pass-with-no-tests'], {
+        cwd: ROOT,
+        stdio: 'inherit'
+      })
+      child.on('exit', ended)
+      child.on('error', () => ended(70))
+    })
+  })
+  const says = (c) =>
+    c === null ? 'not run' : c === 0 ? 'passed' : c === 1 ? 'FAILED' : c === 130 ? 'stopped' : `STOPPED THE RUN (exit ${c})`
+  console.log('\n[safe-e2e] the suite, in parts:')
+  for (const r of results) {
+    console.log(`[safe-e2e]   ${r.name.padEnd(10)} ${says(r.code)}${r.name in seconds ? ` in ${seconds[r.name]} s` : ''}`)
+  }
+  return code
+}
+
+if (!hasSpecArg(process.argv.slice(2))) {
+  void wholeSuite(process.argv.slice(2)).then((code) => process.exit(code))
+  return
+}
+
+/* ─────────────────────────── one guarded run ─────────────────────────── */
+
 /**
  * Substrings of the *executable path* of anything this suite may start. The dev Electron of
  * this checkout, and — since Phase 10 put `tests/e2e/packaged.spec.ts` in the same directory —
@@ -252,6 +330,15 @@ if (WIN) {
 
 if (!existsSync(join(ROOT, 'out/main/index.js'))) {
   console.error('[safe-e2e] out/main/index.js is missing — run `npm run build` first')
+  process.exit(66)
+}
+// A build of another version fails tests that read the version, and says nothing about why.
+const stale = staleBuild(
+  readFileSync(join(ROOT, 'out/main/index.js'), 'utf8'),
+  JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
+)
+if (stale) {
+  console.error(`[safe-e2e] REFUSED: ${stale}`)
   process.exit(66)
 }
 if (!existsSync(join(ROOT, 'tests/fixtures/tiny.ifc'))) {
