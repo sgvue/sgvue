@@ -38,6 +38,7 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
 - **Vee's held request keeps what you did since.** Apply used to undo anything you had hidden,
   shown or filtered after Vee asked.
 - **A share link to a changed file** no longer unloads the models already open.
+- **A share link opened over a model** no longer takes the file name off that model's row.
 - **Small property values are readable:** `0.0004` used to show as `0`.
 - **Schedule groups no longer come out in pieces** when their values differ behind one heading, and
   deleting a calculated value also removes the filters and sort levels on it.

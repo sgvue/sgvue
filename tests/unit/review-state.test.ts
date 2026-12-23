@@ -67,6 +67,14 @@ describe('unloading a model', () => {
     expect(Object.keys(useShell.getState().hidden)).toEqual([])
   })
 
+  it('a link opened over a model leaves that model its file name', async () => {
+    await fed.addBatch([item('ARC'), item('STR')])
+    // What the upload queue has recorded of the two files by the time the link is applied.
+    useShell.setState({ uploadNames: { ARC: 'Tower A.ifc', STR: 'Frame.ifc' } })
+    applySession(decodeState(encodeState({ uploadNames: { STR: 'Frame.ifc' } } as unknown as SessionPayload))!)
+    expect(useShell.getState().uploadNames).toEqual({ ARC: 'Tower A.ifc', STR: 'Frame.ifc' })
+  })
+
   it('a rule on a name every object inherits finds no attribute', async () => {
     await fed.addBatch([item('ARC')])
     expect(attr(fed.current.elements[0], 'constructor')).toBeUndefined()

@@ -2161,7 +2161,9 @@ export const useShell = create<ShellState>((set, get) => ({
         view: n.view,
         // No `coords` (2026-10-08): the base point is the boot file's, read-only, and a payload's
         // own is not read back (`shared/session-codec.ts`, `sessionPatch`).
-        uploadNames: n.uploadNames
+        // 2026-12-23 — the names of the files that are open win: a link opened over a model names
+        // only its own, and took the file name off that model's row.
+        uploadNames: { ...n.uploadNames, ...s.uploadNames }
       })
       const v = viewer
       applyRestore(
