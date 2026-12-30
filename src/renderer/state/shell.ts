@@ -327,6 +327,11 @@ const earned = (st: Pick<ShellState, 'chatIfcsgHeadsUp' | 'federation'>): Observ
 const slotRecords = (f: ShellState['federation']): SlotRecord[] =>
   f.models.map((m) => ({ key: m.meta.modelKey, sha256: m.meta.sha256, slot: m.slot }))
 
+/** A held change names elements by slot: true once a model of its reply is not on the slot it had. */
+const idsMoved = (p: ChatPending, was: readonly SlotRecord[] | undefined, f: ShellState['federation']): boolean =>
+  !!p.patch?.hidden &&
+  !!was?.some((m) => !slotRecords(f).some((x) => x.slot === m.slot && x.key === m.key && x.sha256 === m.sha256))
+
 /** What one finished turn adds to its assistant message. */
 export interface ChatResult {
   chips?: ChatChip[]
@@ -1102,6 +1107,10 @@ function performGated(a: PendingAction, get: () => ShellState, fail: (note: stri
       return ''
   }
 }
+
+/** Whether a held patch, over what the user has changed since, would leave nothing visible (§8.7). */
+const blankNow = (p: ChatPending, s: ShellState): boolean =>
+  !!p.patch && s.federation.elements.length > 0 && !s.federation.elements.some(visFn({ ...s, ...rebasePatch(p.patch, p.base, s) }))
 
 /**
  * A selector for exactly these store fields, for `useShell(useShallow(pick(…)))`: the
@@ -1988,11 +1997,15 @@ export const useShell = create<ShellState>((set, get) => ({
       set((st) => ({ chatMsgs: st.chatMsgs.map((m) => (m.settled === was ? { ...m, settled: now } : m)) }))
     }
     let note = ''
-    if (pending.action) {
+    if (idsMoved(pending, msg.models, get().federation)) {
+      note = 'The models have changed since that was asked, so nothing was changed.'
+    } else if (pending.action) {
       note = performGated(pending.action, get, (said) => {
         set({ chatErr: said })
         restamp()
       })
+    } else if (blankNow(pending, get())) {
+      note = 'With what you have changed since, that would leave nothing visible, so it was not applied.'
     } else if (pending.patch) get().up(pendingPatch(rebasePatch(pending.patch, pending.base, get())))
     stamped = { how: note ? 'cancelled' : SETTLED_BY_VERB[pendingVerb(pending)], at: Date.now(), label: pending.label }
     const settled = stamped

@@ -31,7 +31,8 @@ const DESIGN = readFileSync(
 
 describe('validate — the design’s own copy', () => {
   it('reproduces `SGVue.dc.html:1155` word for word', () => {
-    // The line the three reasons come from, so a reworded design fails this test.
+    // The line the three reasons come from, so a reworded design fails this test. The app's own
+    // limit is 1 GB since 2026-12-30.
     expect(DESIGN).toContain("'not an IFC file'")
     expect(DESIGN).toContain("'file is empty'")
     expect(DESIGN).toContain("'larger than 600 MB'")
@@ -55,13 +56,13 @@ describe('validate — the design’s own copy', () => {
     expect(validate('a.rvt', 0)).toBe('not an IFC file')
   })
 
-  it('rejects over 600 MB, and accepts exactly 600 MB', () => {
+  it('rejects over 1 GB, and accepts exactly 1 GB', () => {
     expect(validate('a.ifc', MAX_FILE_BYTES)).toBeNull()
     // 2026-10-09 — the design's words, then the owner's advice to split the model.
     expect(validate('a.ifc', MAX_FILE_BYTES + 1)).toBe(
-      'larger than 600 MB — consider splitting it into several models'
+      'larger than 1 GB — consider splitting it into several models'
     )
-    expect(validate('a.ifc', MAX_FILE_BYTES + 1)?.startsWith('larger than 600 MB')).toBe(true)
+    expect(validate('a.ifc', MAX_FILE_BYTES + 1)?.startsWith('larger than 1 GB')).toBe(true)
   })
 
   it('refuses ifcXML by name rather than as "not an IFC file"', () => {

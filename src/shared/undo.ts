@@ -72,8 +72,10 @@ export function rebasePatch<T extends object>(patch: T, base: PatchBase | undefi
     const [want, was] = [out[key], base[key]]
     if (!want || was === now[key]) continue
     const next = { ...now[key] }
+    // A storey or model with no entry is shown, so an entry that says so changes nothing.
+    const unset = key !== 'hidden'
     for (const k of Object.keys({ ...was, ...want })) {
-      if (want[k] === was[k]) continue
+      if ((want[k] ?? unset) === (was[k] ?? unset)) continue
       if (k in want) next[k] = want[k]
       else delete next[k]
     }

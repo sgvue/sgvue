@@ -59,7 +59,7 @@ export const isRemotePath = (path: string): boolean => /^[\\/]{2}/.test(path)
  * `remote` lets a network path through; `admit` says who may ask for that.
  *
  * 2026-10-09 — a regular file turned down for a reason the drop zone also gives
- * (`shared/upload.ts`, `validate`: not an IFC file, empty, larger than 600 MB, ifcXML) comes
+ * (`shared/upload.ts`, `validate`: not an IFC file, empty, larger than 1 GB, ifcXML) comes
  * back as `refused`, with its name and that reason, so the caller can show the designed row a
  * drop of the same file gets. Anything else — gone, not a file, a network path nobody reached —
  * is `null`, as before.
@@ -108,7 +108,7 @@ async function inspect(
  * is not a `.ifc` / `.ifczip`, an ifcXML file included — is told only to the Open dialog
  * (`trusted === 'any'`), whose files the user picked: for a path the renderer names
  * (`file:admit`) it would say whether a file is there at all, which the gate has never answered.
- * A named `.ifc` / `.ifczip` that is empty or over 600 MB is told on every route, by name and
+ * A named `.ifc` / `.ifczip` that is empty or over 1 GB is told on every route, by name and
  * reason alone, never its size.
  */
 export async function admit(

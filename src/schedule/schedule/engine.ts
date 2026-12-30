@@ -264,13 +264,17 @@ export function runSchedule(
     const keys = new Map<number, (Cell | undefined)[][]>();
     for (const r of rows) keys.set(r, levels.map((l) => sortKeys(store, r, l, computedOf(r))));
     const ranks = groupRanks(rows, levels, keys, labelOf);
+    // The levels that make groups are ordered by label already: their raw values only break a tie
+    // that the levels under them leave, or 0.95 and 0.9500000001 would split one group's rows.
+    const order = [...levels.keys()];
+    order.push(...order.splice(0, ranks.length));
     rows.sort((a, b) => {
       for (const rank of ranks) {
         const c = rank.get(a)! - rank.get(b)!;
         if (c !== 0) return c;
       }
       const ka = keys.get(a)!, kb = keys.get(b)!;
-      for (let i = 0; i < levels.length; i++) {
+      for (const i of order) {
         for (let j = 0; j < ka[i].length; j++) {
           const c = compareCells(ka[i][j], kb[i][j], levels[i].dir);
           if (c !== 0) return c;
@@ -484,7 +488,8 @@ const breaks = (l: SortLevel): boolean => Boolean(l.header || (l.footer && l.foo
  * 2026-12-22 — groups break where a level's LABEL changes, while rows sort on the value behind
  * it: 24.999 and 25.001 both read 25, and two storeys can share a name, so one group came out in
  * pieces. For every level down to the last that makes groups, each row's place in the order of
- * the labels, a label standing where its first value does.
+ * the labels, a label standing where its first value does. A label counts within the groups above
+ * it: two buildings can both have a Roof, at different heights.
  */
 function groupRanks(
   rows: number[], levels: SortLevel[], keys: Map<number, (Cell | undefined)[][]>,
@@ -500,7 +505,7 @@ function groupRanks(
       return a - b;
     };
     const place = new Map<string, number>();
-    const labels = new Map(rows.map((r) => [r, labelOf(r, level)]));
+    const labels = new Map(rows.map((r) => [r, levels.slice(0, i + 1).map((l) => labelOf(r, l)).join(SEP)]));
     for (const r of rows.slice().sort(compare)) {
       const label = labels.get(r)!;
       if (!place.has(label)) place.set(label, place.size);

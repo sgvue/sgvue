@@ -316,6 +316,9 @@ function apply(op: string, a: Val, b: Val): Val {
 }
 
 function applyNum(op: string, a: number, b: number): number {
+  // `n > 0 && a / n > 5`: a first part that settles the answer does, whatever the second one is.
+  if (op === '&&' && a === 0) return 0;
+  if (op === '||' && a !== 0 && !Number.isNaN(a)) return 1;
   // Unknown in, unknown out: a division by zero must not answer "no" to a comparison.
   if (Number.isNaN(a) || Number.isNaN(b)) return NaN;
   switch (op) {

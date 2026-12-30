@@ -236,6 +236,21 @@ describe('what ends a turn badly', () => {
     expect(h.gateway.transcriptLength).toBe(0)
   })
 
+  it('drops the oldest turn when the conversation fills the window, and goes on from there', async () => {
+    const full = msg([text('par')], 'model_context_window_exceeded')
+    const h = harness([msg([text('one')], 'end_turn'), full, msg([text('two')], 'end_turn')])
+    await h.gateway.run(turn())
+    await h.gateway.run(turn({ turnId: 't2' }))
+    expect(h.events.some((e) => e.type === 'error')).toBe(false)
+    expect(h.requests[2].messages.length).toBeLessThan(h.requests[1].messages.length)
+    expect(h.requests[2].messages[0].role).toBe('user')
+
+    const stuck = harness([msg([text('one')], 'end_turn'), full, full])
+    await stuck.gateway.run(turn())
+    await stuck.gateway.run(turn({ turnId: 't2' }))
+    expect(errorOf(stuck.events).message).toContain('Start a new conversation')
+  })
+
   it('keeps an empty reply as text, because the API refuses an empty message in the history', async () => {
     const h = harness([msg([], 'end_turn'), msg([text('ok')], 'end_turn')])
     await h.gateway.run(turn())

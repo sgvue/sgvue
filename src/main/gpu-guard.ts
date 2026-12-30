@@ -180,6 +180,9 @@ export function watchGpu(contents: WebContents, limitMB: number = GPU_LIMIT_MB):
   let warnedAt: number | null = null
   let stopped = false
   let busy = false
+  // Memory pressure is the whole Mac's: a page crashed for it alone is not crashed for it again,
+  // since reloading SGVue does not lower what other apps hold.
+  let pressureSpent = false
 
   const read = async (): Promise<{ gpuMB: number; pressure: number }> => {
     if (process.platform !== 'darwin') {
@@ -207,7 +210,7 @@ export function watchGpu(contents: WebContents, limitMB: number = GPU_LIMIT_MB):
       .then(({ gpuMB, pressure }) => {
         if (stopped || contents.isDestroyed()) return
         const now = Date.now()
-        const step = gpuGuardStep(gpuMB, limitMB, warnedAt, now, pressure)
+        const step = gpuGuardStep(gpuMB, limitMB, warnedAt, now, pressureSpent ? 0 : pressure)
         warnedAt = step.warnedAt
         switch (step.action) {
           case 'warn':
@@ -219,6 +222,7 @@ export function watchGpu(contents: WebContents, limitMB: number = GPU_LIMIT_MB):
           case 'crash':
             console.error(`[gpu-guard] still ${gpuMB} MB after the grace period — crashing the renderer`)
             warnedAt = null
+            if (gpuMB <= limitMB) pressureSpent = true
             contents.forcefullyCrashRenderer()
             break
           // `wait`: still over, inside the grace period. `none`: back under, and the step has

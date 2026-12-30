@@ -334,7 +334,8 @@ export class FederationController {
       this.viewer.frameExtents()
     }
     if (reveal) await reveal
-    if (gen !== this.gen) return false
+    // No viewer: it was stopped meanwhile (a lost graphics context), and the landing page says so.
+    if (gen !== this.gen || !this.viewer) return false
     useShell.getState().commitModels(this.federation)
     // The SQL property index is rebuilt once per batch rather than once per model: it is
     // built from the whole federation, so N models joining together cost one build. Since

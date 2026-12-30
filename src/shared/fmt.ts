@@ -49,9 +49,12 @@ const wholeMm = (metres: number): number => Math.round(metres * 1000) + 0
 /** Three-decimal text with no minus on a value that rounds to zero. */
 const noMinusZero = (text: string): string => (text === '-0.000' ? '0.000' : text)
 
-/** `thin`, but a small value keeps three significant digits: three decimals would print 0.0004 as 0. */
+/**
+ * `thin`, but a small value keeps three significant digits: three decimals would print 0.0004 as 0.
+ * Under a billionth it is what arithmetic leaves of a zero, and prints as one.
+ */
 const thinValue = (v: number): string =>
-  v === 0 || Math.abs(v) >= 0.1 ? thin(v) : String(Number(v.toPrecision(3)))
+  Math.abs(v) < 1e-9 ? '0' : Math.abs(v) >= 0.1 ? thin(v) : String(Number(v.toPrecision(3)))
 
 /** Property-card value: booleans as True/False, numbers grouped, anything else as-is. */
 export const fmtV = (v: unknown): string =>

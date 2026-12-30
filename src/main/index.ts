@@ -224,7 +224,7 @@ function registerIpc(): void {
     // shipped build has no such path, and `tests/e2e` and the big-model harness use it to
     // exercise the real admit → token → protocol stream chain end to end.
     // 2026-10-09: both channels answer the files admitted and those refused with the drop zone's
-    // own reason (`AdmitResult`), so a file over 600 MB picked here gets the designed row.
+    // own reason (`AdmitResult`), so a file over 1 GB picked here gets the designed row.
     const injected = !app.isPackaged && process.env.SGVUE_OPEN_PATHS
     if (injected) return admitWithRefusals(injected.split(':::').filter(Boolean), 'any')
     const result = await openDialog(BrowserWindow.fromWebContents(event.sender), OPEN_OPTIONS)

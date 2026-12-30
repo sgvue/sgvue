@@ -201,6 +201,9 @@ describe('a held request applied later', () => {
     // An isolate clears the storey switches it found; one turned off since stays off.
     const storeys = { ...base, storeyVis: { L1: false, L2: false } }
     expect(rebasePatch({ storeyVis: {} }, base, storeys)).toEqual({ storeyVis: { L2: false } })
+    // So does one the request only names as shown, as it already was.
+    const named = { storeyVis: { L1: true, L2: true, L3: false } }
+    expect(rebasePatch(named, base, storeys)).toEqual({ storeyVis: { L1: true, L2: false, L3: false } })
   })
 
   it('keeps filter steps added since, and applies the ones it changed, removed and added', () => {

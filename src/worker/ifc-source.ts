@@ -127,6 +127,8 @@ export interface ReadOnlyIfcSource {
   headerLine(modelID: number, headerType: number): IfcLine | null
   /** Shallow `GetLine`. Never the recursive flatten — it throws on real Revit exports. */
   line(modelID: number, expressId: number): IfcLine | null
+  /** `line` for several ids in one trip to the parser, which is what a long list costs most. */
+  lines(modelID: number, expressIds: readonly number[]): (IfcLine | null)[]
   lineType(modelID: number, expressId: number): number
   /** `2391406946` → `IfcWall`. `UNKNOWN_TYPE_NAME` when the schema has no such code. */
   typeName(typeCode: number): string
@@ -241,6 +243,15 @@ export async function createReadOnlyIfcSource(
     ...s
   })
 
+  const line = (modelID: number, expressId: number): IfcLine | null => {
+    if (!expressId) return null
+    try {
+      return (api.GetLine(modelID, expressId) as IfcLine | null) ?? null
+    } catch {
+      return null
+    }
+  }
+
   return {
     openFromCallback: (read, s) => api.OpenModelFromCallback(read, settingsFor(s)),
     openFromBuffer: (bytes, s) => api.OpenModel(bytes, settingsFor(s)),
@@ -258,13 +269,17 @@ export async function createReadOnlyIfcSource(
       }
     },
 
-    line: (modelID, expressId) => {
-      if (!expressId) return null
+    line,
+
+    lines: (modelID, expressIds) => {
       try {
-        return (api.GetLine(modelID, expressId) as IfcLine | null) ?? null
+        const found = api.GetLines(modelID, [...expressIds]) as IfcLine[]
+        // A line that is not in the file is left out of the answer, not marked in it.
+        if (found.length === expressIds.length) return found
       } catch {
-        return null
+        // One bad line fails the whole call; read one at a time, only that one is lost.
       }
+      return expressIds.map((id) => line(modelID, id))
     },
 
     lineType: (modelID, expressId) => {

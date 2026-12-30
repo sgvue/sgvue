@@ -365,5 +365,9 @@ An index. **The full log — the alternatives, the reasoning and the measurement
 - 2026-12-22 — **the rest of the review: failures are said, held requests are rebased, groups stay whole**: `rebasePatch` applies only what a held patch changed; `groupRanks` orders rows by the label a group breaks on; a deleted calculated value takes its filters and sort levels
 - 2026-12-22 — **Electron 44.13.3, and three fuses off or on in the shipped executable**: no run-as-Node, no `NODE_OPTIONS`, code from `app.asar` alone; `--inspect` stays for the packaged tests
 - 2026-12-23 — **the end-to-end suite runs in parts**: with no spec named, `safe-e2e.cjs` runs consecutive guarded parts under unchanged limits, the last taking every spec not named; a build of another version is refused
+- 2026-12-30 — **a file may be up to 1 GB** (`MAX_FILE_BYTES`): a generated 1,023 MB file opened in the real app
+- 2026-12-30 — **models open about a tenth faster**: welds are numbers in `creaseEdges`, a property set's lines are read in one call (`lines`); output byte-identical
+- 2026-12-30 — **the assistant trusts the operating system's certificates** (`trustSystemCerts`), since the fuse ended `NODE_EXTRA_CA_CERTS`
+- 2026-12-30 — **a held request is refused in words** if it would now blank the view or a model it was made against has gone
 
 A new decision is recorded as **one line here and a full row in `docs/DECISIONS.md`**.

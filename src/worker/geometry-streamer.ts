@@ -118,54 +118,42 @@ export function creaseEdges(
   const precision = 1e4
   const thresholdDot = Math.cos((Math.PI / 180) * thresholdDegrees)
 
-  interface Pending {
-    a: number
-    b: number
-    nx: number
-    ny: number
-    nz: number
+  // Each vertex becomes the number of its weld, so an edge is one number rather than a string.
+  const welds = new Map<string, number>()
+  const weld = new Uint32Array(positions.length / 3)
+  for (let v = 0; v < weld.length; v++) {
+    const key = `${Math.round(positions[v * 3] * precision)},${Math.round(positions[v * 3 + 1] * precision)},${Math.round(positions[v * 3 + 2] * precision)}`
+    let id = welds.get(key)
+    if (id === undefined) welds.set(key, (id = welds.size))
+    weld[v] = id
   }
-  /** `null` marks an edge already matched and emitted (or rejected) — three's own trick. */
-  const edges = new Map<string, Pending | null>()
-  const out: number[] = []
 
-  const hash = (v: number): string => {
-    const i = v * 3
-    return `${Math.round(positions[i] * precision)},${Math.round(positions[i + 1] * precision)},${Math.round(positions[i + 2] * precision)}`
-  }
+  /** Edge → the triangle that first used it, times three, plus its corner; -1 once matched. */
+  const edges = new Map<number, number>()
+  const normals = new Float64Array(indices.length)
+  const out: number[] = []
   const push = (a: number, b: number): void => {
     out.push(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2])
     out.push(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2])
   }
 
-  const tri = [0, 0, 0]
-  const hashes = ['', '', '']
   for (let i = 0; i + 2 < indices.length; i += 3) {
-    tri[0] = indices[i]
-    tri[1] = indices[i + 1]
-    tri[2] = indices[i + 2]
-    hashes[0] = hash(tri[0])
-    hashes[1] = hash(tri[1])
-    hashes[2] = hash(tri[2])
+    const a = indices[i],
+      b = indices[i + 1],
+      c = indices[i + 2]
     // Degenerate triangles have no normal; three skips them and so do we.
-    if (hashes[0] === hashes[1] || hashes[1] === hashes[2] || hashes[2] === hashes[0]) continue
+    if (weld[a] === weld[b] || weld[b] === weld[c] || weld[c] === weld[a]) continue
 
     // three's Triangle.getNormal: normalize( (c − b) × (a − b) ).
-    const ax = positions[tri[0] * 3],
-      ay = positions[tri[0] * 3 + 1],
-      az = positions[tri[0] * 3 + 2]
-    const bx = positions[tri[1] * 3],
-      by = positions[tri[1] * 3 + 1],
-      bz = positions[tri[1] * 3 + 2]
-    const cx = positions[tri[2] * 3],
-      cy = positions[tri[2] * 3 + 1],
-      cz = positions[tri[2] * 3 + 2]
-    const ux = cx - bx,
-      uy = cy - by,
-      uz = cz - bz
-    const vx = ax - bx,
-      vy = ay - by,
-      vz = az - bz
+    const bx = positions[b * 3],
+      by = positions[b * 3 + 1],
+      bz = positions[b * 3 + 2]
+    const ux = positions[c * 3] - bx,
+      uy = positions[c * 3 + 1] - by,
+      uz = positions[c * 3 + 2] - bz
+    const vx = positions[a * 3] - bx,
+      vy = positions[a * 3 + 1] - by,
+      vz = positions[a * 3 + 2] - bz
     let nx = uy * vz - uz * vy
     let ny = uz * vx - ux * vz
     let nz = ux * vy - uy * vx
@@ -177,27 +165,32 @@ export function creaseEdges(
     } else {
       nx = ny = nz = 0
     }
+    normals[i] = nx
+    normals[i + 1] = ny
+    normals[i + 2] = nz
 
     for (let j = 0; j < 3; j++) {
-      const jNext = (j + 1) % 3
-      const key = `${hashes[j]}_${hashes[jNext]}`
-      const reverse = `${hashes[jNext]}_${hashes[j]}`
+      const from = indices[i + j],
+        to = indices[i + ((j + 1) % 3)]
+      const key = weld[from] * welds.size + weld[to]
+      const reverse = weld[to] * welds.size + weld[from]
       const sibling = edges.get(reverse)
       if (sibling !== undefined) {
-        if (sibling !== null) {
-          if (nx * sibling.nx + ny * sibling.ny + nz * sibling.nz <= thresholdDot) {
-            push(tri[j], tri[jNext])
-          }
-          edges.set(reverse, null)
+        if (sibling >= 0) {
+          const s = sibling - (sibling % 3)
+          if (nx * normals[s] + ny * normals[s + 1] + nz * normals[s + 2] <= thresholdDot) push(from, to)
+          edges.set(reverse, -1)
         }
       } else if (!edges.has(key)) {
-        edges.set(key, { a: tri[j], b: tri[jNext], nx, ny, nz })
+        edges.set(key, i + j)
       }
     }
   }
 
   // Every edge with no sibling is a boundary and is always drawn.
-  for (const pending of edges.values()) if (pending) push(pending.a, pending.b)
+  for (const at of edges.values()) {
+    if (at >= 0) push(indices[at], indices[at - (at % 3) + ((at + 1) % 3)])
+  }
 
   return new Float32Array(out)
 }

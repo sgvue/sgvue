@@ -71,7 +71,7 @@ function recordedCrc(archive: Uint8Array, name: string): number | null {
 export async function ifcFromZip(archive: Uint8Array): Promise<ZippedIfc> {
   // First pass: read the directory only — a filter that answers `false` inflates nothing — so
   // an archive that will be refused (none, several, or one that declares itself larger than
-  // the 600 MB any file may be) never costs a byte of decompression.
+  // the 1 GB any file may be) never costs a byte of decompression.
   const names: string[] = []
   let oversized = false
   unzipSync(archive, {

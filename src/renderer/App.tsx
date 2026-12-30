@@ -153,7 +153,7 @@ function useShellHost(): {
           spot: (l) => useShell.getState().setSpots(l),
           gridClick: (name) => useShell.getState().gridClick(name),
           lost: () =>
-            stopViewer('The 3D view stopped — the graphics driver was reset. Reload the window to open a model again.')
+            stopViewer('The 3D view stopped — the graphics driver was reset. Save your project if one is open, then reload the window to open a model again.')
         }
       })
       if (disposed) {

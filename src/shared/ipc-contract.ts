@@ -410,7 +410,7 @@ export interface ProjectModelFile {
   id: string
   /** Admitted by `admit()` — the same checks as a Recent pill — or `null`. */
   file: PickedFile | null
-  /** A file that is there and was turned down for a reason the drop zone gives (over 600 MB …). */
+  /** A file that is there and was turned down for a reason the drop zone gives (over 1 GB …). */
   refused: RefusedFile | null
 }
 
