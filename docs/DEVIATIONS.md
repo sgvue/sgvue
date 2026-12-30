@@ -1500,8 +1500,9 @@ Anything not on this list is a defect.
   the designed error row says «the file ends early — parts of the model may be missing»; a share link
   to a changed file, opened over loaded models, gives the same row (`Shared link`) and leaves those
   models open. A graphics context lost to the driver goes to the landing page's banner, as the GPU
-  guard's stop does. A crashed page is offered a reload in the OS's own message box. A storey whose
-  file states no `Elevation` prints the em dash in STOREYS, on its level tag and in the
+  guard's stop does. A crashed page is offered a reload in the OS's own message box
+  *(2026-12-30: the main window's; a crashed Schedules or Ask Vee window closes, and its button
+  opens a new one)*. A storey whose file states no `Elevation` prints the em dash in STOREYS, on its level tag and in the
   Spatial-structure card. A property value under 0.1 keeps three significant digits. Deleting a
   calculated value in the Schedules window also removes the filters and sort levels on it.
 

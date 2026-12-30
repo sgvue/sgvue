@@ -25,7 +25,7 @@ import { app, BrowserWindow, MessageChannelMain, shell, type Rectangle } from 'e
 import { join } from 'path'
 import { CH_VEE_PORT } from '../shared/ipc-channels'
 import type { VeeTheme } from '../shared/ipc-contract'
-import { lockNavigation, mainContents, mainWindow } from './window'
+import { destroyWhenPageGone, lockNavigation, mainContents, mainWindow } from './window'
 
 /** The panel's design size (`SGVue.dc.html:850`, 330 × 420 px), as the window's content. */
 export const VEE_SIZE = { width: 330, height: 420 } as const
@@ -133,6 +133,7 @@ export function openVee(theme: VeeTheme = 'dark'): void {
 
   win.on('ready-to-show', () => win.show())
   lockNavigation(win.webContents, (url) => void shell.openExternal(url))
+  destroyWhenPageGone(win, 'Ask Vee')
   win.webContents.on('did-finish-load', () => connectVee())
   win.on('close', () => {
     closing.add(win)

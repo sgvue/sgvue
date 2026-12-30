@@ -21,7 +21,7 @@
 import { app, BrowserWindow, MessageChannelMain, shell } from 'electron'
 import { join } from 'path'
 import { CH_SCHEDULE_PORT } from '../shared/ipc-channels'
-import { lockNavigation, mainContents, mainWindow } from './window'
+import { destroyWhenPageGone, lockNavigation, mainContents, mainWindow } from './window'
 
 let schedules: BrowserWindow | null = null
 
@@ -63,6 +63,7 @@ export function openSchedules(): void {
 
   win.on('ready-to-show', () => win.show())
   lockNavigation(win.webContents, (url) => void shell.openExternal(url))
+  destroyWhenPageGone(win, 'Schedules')
   win.webContents.on('did-finish-load', () => connectSchedules())
   win.on('closed', () => {
     schedules = null

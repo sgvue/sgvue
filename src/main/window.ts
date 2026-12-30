@@ -46,6 +46,19 @@ export const mainContents = (): WebContents | undefined => {
  */
 export const targetWindow = (): BrowserWindow | undefined => mainWindow()
 
+/**
+ * 2026-12-30 — a child window (Schedules, Ask Vee) whose page crashed is destroyed, so its button
+ * opens a new one instead of bringing a blank window forward. `closed` still fires and tells the
+ * main window. A reload would keep nothing more: whatever only the page held went with the crash.
+ */
+export function destroyWhenPageGone(win: BrowserWindow, name: string): void {
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || win.isDestroyed()) return
+    console.error(`[sgvue] the ${name} window's page ended: ${reason}`)
+    win.destroy()
+  })
+}
+
 /** A native message box, sheet-attached to `win` when there is one. */
 export const messageBox = (
   win: BrowserWindow | null | undefined,

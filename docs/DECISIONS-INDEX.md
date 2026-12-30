@@ -365,5 +365,6 @@ An index. **The full log — the alternatives, the reasoning and the measurement
 - 2026-12-22 — **the rest of the review: failures are said, held requests are rebased, groups stay whole**: `rebasePatch` applies only what a held patch changed; `groupRanks` orders rows by the label a group breaks on; a deleted calculated value takes its filters and sort levels
 - 2026-12-22 — **Electron 44.13.3, and three fuses off or on in the shipped executable**: no run-as-Node, no `NODE_OPTIONS`, code from `app.asar` alone; `--inspect` stays for the packaged tests
 - 2026-12-23 — **the end-to-end suite runs in parts**: with no spec named, `safe-e2e.cjs` runs consecutive guarded parts under unchanged limits, the last taking every spec not named; a build of another version is refused
+- 2026-12-30 — **a child window whose page crashed is destroyed, not reloaded** (`destroyWhenPageGone`): its button opens a new one; a reload would keep nothing more
 
 A new decision is recorded as **one line here and a full row in `docs/DECISIONS.md`**.

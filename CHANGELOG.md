@@ -8,6 +8,11 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **A crashed Schedules or Ask Vee window no longer stays open and blank:** it closes, and its
+  button opens a new one.
+
 ## [1.7.1] - 2026-12-23
 
 ### Fixed

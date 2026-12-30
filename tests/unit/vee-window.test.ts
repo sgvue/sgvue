@@ -9,6 +9,7 @@
  *   · one at most — asking again brings it forward — it opens where the panel stood, and comes
  *     back where it was left, relative to the main window, without writing anything;
  *   · its close tells the main window by an empty post on the port channel;
+ *   · a crashed page takes its window with it, here and in Schedules, so the button makes a new one;
  *   · the preload imports only `electron`, names the channel as `ipc-channels.ts` does and
  *     exposes nothing; the page carries the production CSP byte for byte;
  *   · main answers the two channels for the main window only, before it reads the payload.
@@ -74,6 +75,11 @@ class FakeWindow {
     this.loadOptions = o
   }
   loadURL = async (u: string): Promise<void> => void (this.loaded = u)
+  // As Electron's: `destroy` skips `close` and still emits `closed`.
+  destroy = (): void => {
+    this.destroyed = true
+    this.emit('closed')
+  }
   close = (): void => {
     this.emit('close')
     this.destroyed = true
@@ -296,6 +302,43 @@ describe('the main window going away while a child window is open', () => {
     closeSchedules()
     expect(main.posted.map((p) => [p.channel, p.ports.length])).toEqual([[CH_SCHEDULE_PORT, 0]])
   })
+})
+
+/** 2026-12-30: a crashed child window stayed open and blank, and its button only focused it. */
+describe('a child window whose page crashed', () => {
+  const pageGone = (w: FakeWindow, reason: string): void =>
+    (w.contentsHandlers.get('render-process-gone') as (e: unknown, d: { reason: string }) => void)({}, { reason })
+
+  for (const [name, open, channel] of [
+    ['Schedules', openSchedules, CH_SCHEDULE_PORT],
+    ['Vee', openVee, CH_VEE_PORT]
+  ] as const) {
+    it(`${name}: it is destroyed, the main window is told, and asking again makes a new one`, () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      open()
+      const w = FakeWindow.made[0]
+      main.posted = []
+      pageGone(w, 'crashed')
+      expect(w.destroyed).toBe(true)
+      expect(main.posted).toEqual([{ channel, ports: [] }])
+      expect(said).toHaveBeenCalledOnce()
+      said.mockRestore()
+      open()
+      expect(FakeWindow.made).toHaveLength(2)
+      expect(w.focused).toBe(0)
+    })
+
+    it(`${name}: a clean exit is not a crash, and a window already gone is left alone`, () => {
+      open()
+      const w = FakeWindow.made[0]
+      main.posted = []
+      pageGone(w, 'clean-exit')
+      expect(w.destroyed).toBe(false)
+      w.destroyed = true
+      pageGone(w, 'killed')
+      expect(main.posted).toEqual([])
+    })
+  }
 })
 
 describe('veePlacement', () => {

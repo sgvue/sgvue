@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DROP_COPY, TINY, launch, statusText, removeDir } from './helpers'
+import { DEMO, DROP_COPY, TINY, isVee, launch, openSchedulesWindow, openVee, statusText, removeDir } from './helpers'
 
 test('a cut-off file says so; a lost graphics context and a crashed page can both be reloaded', async () => {
   test.setTimeout(120_000)
@@ -44,6 +44,39 @@ test('a cut-off file says so; a lost graphics context and a crashed page can bot
     await expect
       .poll(() => app.evaluate(() => (globalThis as unknown as { seen: string[] }).seen), { timeout: 30_000 })
       .toEqual(['SGVue ran into a problem and has to reload.', 'loaded'])
+  } finally {
+    await app.close()
+    await removeDir(dir)
+  }
+})
+
+test('a crashed Schedules or Ask Vee window goes, and its button opens a new one', async () => {
+  test.setTimeout(120_000)
+  const dir = await mkdtemp(join(tmpdir(), 'sgvue-e2e-recovery-'))
+  const { app, page } = await launch(join(dir, 'profile'))
+  const crash = (file: string): Promise<void> =>
+    app.evaluate(({ BrowserWindow }, name) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(name))!
+      w.webContents.forcefullyCrashRenderer()
+    }, file)
+  // Main's own count: Playwright's list of pages is not told of a crash.
+  const open = (): Promise<number> => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+  try {
+    await page.getByRole('button', { name: DEMO }).click()
+    await expect(page.locator('[data-role="landing"]')).toHaveCount(0, { timeout: 60_000 })
+
+    await openSchedulesWindow(app, page)
+    await crash('/schedule.html')
+    await expect.poll(open).toBe(1)
+    const sched = await openSchedulesWindow(app, page)
+    await expect(sched.locator('#output-pane table')).toBeVisible()
+    await sched.close()
+
+    await openVee(app, page)
+    await crash('/vee.html')
+    await expect.poll(open).toBe(1)
+    await expect.poll(() => app.windows().some(isVee)).toBe(false)
+    await openVee(app, page)
   } finally {
     await app.close()
     await removeDir(dir)
