@@ -14,8 +14,8 @@
  * Everything else here is copy and labels, kept verbatim so the reviewer can diff them.
  */
 
-/** `SGVue.dc.html:1155`. 600 MB, in bytes, as the design writes it. */
-export const MAX_FILE_BYTES = 600 * 1024 * 1024
+/** 1 GB since 2026-12-30, when a file of that size was opened; the design's is 600 MB (`SGVue.dc.html:1155`). */
+export const MAX_FILE_BYTES = 1024 * 1024 * 1024
 
 /**
  * 2026-10-09 — the design's `larger than 600 MB`, and then what to do about it. The owner: *"add
@@ -23,7 +23,7 @@ export const MAX_FILE_BYTES = 600 * 1024 * 1024
  * route that refuses a file for its size says the same — the drop, the Open dialog, a Recent
  * pill, a share link — and `.ifczip`'s own refusal ends with it too (`worker/ifczip.ts`).
  */
-export const TOO_LARGE = 'larger than 600 MB — consider splitting it into several models'
+export const TOO_LARGE = 'larger than 1 GB — consider splitting it into several models'
 
 /**
  * `SGVue.dc.html:1155`, verbatim — including the extensions the drop zone advertises — but for

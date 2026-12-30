@@ -334,10 +334,15 @@ export function buildModelIndex(
   const building = findNode(spatial, 'IfcBuilding')
 
   const storeyNodes: SpatialNode[] = []
-  const collectStoreys = (node: SpatialNode | null): void => {
+  const buildingOf = new Map<number, number>()
+  const collectStoreys = (node: SpatialNode | null, inBuilding?: number): void => {
     if (!node) return
-    if (node.type === 'IfcBuildingStorey') storeyNodes.push(node)
-    node.children.forEach(collectStoreys)
+    if (node.type === 'IfcBuildingStorey') {
+      storeyNodes.push(node)
+      if (inBuilding !== undefined) buildingOf.set(node.expressId, inBuilding)
+    }
+    const own = node.type === 'IfcBuilding' ? node.expressId : inBuilding
+    node.children.forEach((kid) => collectStoreys(kid, own))
   }
   collectStoreys(spatial)
 
@@ -356,6 +361,9 @@ export function buildModelIndex(
     return [m[12], m[13], m[14]]
   }
 
+  const datumOf = (storeyId: number): number =>
+    storeyPlacement(buildingOf.get(storeyId) ?? site?.expressId ?? 0)?.[2] ?? 0
+
   const storeys: Storey[] = storeyNodes
     .map((n) => {
       const placement = storeyPlacement(n.expressId)
@@ -364,7 +372,8 @@ export function buildModelIndex(
         guid: n.guid,
         name: n.name || n.longName,
         // No `Elevation` (IFC4X3 deprecates it): the placement still puts the storeys in order.
-        elev: n.elevation ?? placement?.[2] ?? 0,
+        // `Elevation` is counted from the building, so the placement's height is too.
+        elev: n.elevation ?? (placement ? placement[2] - datumOf(n.expressId) : 0),
         ...(n.elevation === undefined ? { noElevation: true as const } : {}),
         ...(placement ? { placement } : {}),
         ...(n.compositionType ? { compositionType: n.compositionType } : {})
@@ -1074,10 +1083,8 @@ function resolveSet(src: ReadOnlyIfcSource, modelID: number, setId: number): Res
     if (typeof value === 'number' && measure) measures[key] = measure
   }
 
-  const readProperty = (propId: number, prefix: string, depth: number): void => {
-    if (depth > 4) return
-    const prop = src.line(modelID, propId)
-    if (!prop) return
+  const readProperty = (prop: IfcLine | null, prefix: string, depth: number): void => {
+    if (depth > 4 || !prop) return
     const propName = text(prop.Name)
     if (!propName) return
     const key = prefix ? `${prefix}.${propName}` : propName
@@ -1136,21 +1143,19 @@ function resolveSet(src: ReadOnlyIfcSource, modelID: number, setId: number): Res
     }
     if (Array.isArray(prop.HasProperties)) {
       // IfcComplexProperty — nested, flattened with dotted keys.
-      for (const nested of refs(prop.HasProperties)) readProperty(nested, key, depth + 1)
+      for (const nested of src.lines(modelID, refs(prop.HasProperties))) readProperty(nested, key, depth + 1)
       return
     }
   }
 
-  const readQuantity = (quantityId: number, prefix: string, depth: number): void => {
-    if (depth > 4) return
-    const q = src.line(modelID, quantityId)
-    if (!q) return
+  const readQuantity = (q: IfcLine | null, prefix: string, depth: number): void => {
+    if (depth > 4 || !q) return
     const qName = text(q.Name)
     if (!qName) return
     const key = prefix ? `${prefix}.${qName}` : qName
     if (Array.isArray(q.HasQuantities)) {
       // IfcPhysicalComplexQuantity.
-      for (const nested of refs(q.HasQuantities)) readQuantity(nested, key, depth + 1)
+      for (const nested of src.lines(modelID, refs(q.HasQuantities))) readQuantity(nested, key, depth + 1)
       const discrimination = text(q.Discrimination)
       if (discrimination) put(`${key}.Discrimination`, discrimination, '')
       return
@@ -1166,9 +1171,9 @@ function resolveSet(src: ReadOnlyIfcSource, modelID: number, setId: number): Res
   const hasProperties = Array.isArray(row.HasProperties)
   const hasQuantities = Array.isArray(row.Quantities)
   if (hasProperties) {
-    for (const propId of refs(row.HasProperties)) readProperty(propId, '', 0)
+    for (const prop of src.lines(modelID, refs(row.HasProperties))) readProperty(prop, '', 0)
   } else if (hasQuantities) {
-    for (const qId of refs(row.Quantities)) readQuantity(qId, '', 0)
+    for (const q of src.lines(modelID, refs(row.Quantities))) readQuantity(q, '', 0)
   } else {
     // IfcPreDefinedPropertySet — IfcDoorLiningProperties, IfcWindowPanelProperties and the
     // rest carry their values as their own attributes rather than as IfcProperty lines.

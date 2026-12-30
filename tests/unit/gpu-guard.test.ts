@@ -248,3 +248,42 @@ it('goes on watching once the page it stopped has been reloaded', async () => {
     vi.restoreAllMocks()
   }
 })
+
+it('crashes a page once for memory pressure other apps cause, and still watches its own use', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let gpuMB = 180
+  vi.resetModules()
+  vi.doMock('node:child_process', () => ({
+    execFile: (file: string, _args: string[], _opts: object, done: (e: null, out: string) => void) =>
+      done(null, file.endsWith('footprint') ? `phys_footprint: ${gpuMB} MB` : '2')
+  }))
+  vi.doMock('electron', () => ({ app: { getAppMetrics: () => [{ type: 'GPU', pid: 7 }] } }))
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+  try {
+    const { watchGpu: watch } = await import('../../src/main/gpu-guard')
+    let crashed = false
+    const crash = vi.fn(() => (crashed = true))
+    const contents = { isDestroyed: () => false, isCrashed: () => crashed, send: vi.fn(), once: vi.fn(), forcefullyCrashRenderer: crash }
+    const guard = watch(contents as unknown as Parameters<typeof watch>[0], 3072)
+    const reload = async (): Promise<void> => {
+      crashed = false
+      await vi.advanceTimersByTimeAsync(GPU_GRACE_MS + 3 * GPU_POLL_MS)
+    }
+    await reload()
+    expect(crash).toHaveBeenCalledTimes(1)
+    await reload()
+    expect(crash).toHaveBeenCalledTimes(1)
+    gpuMB = 9000
+    await reload()
+    expect(crash).toHaveBeenCalledTimes(2)
+    guard.stop()
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    vi.doUnmock('node:child_process')
+    vi.doUnmock('electron')
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
+})

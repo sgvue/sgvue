@@ -93,10 +93,10 @@ describe('ifcFromZip — a refused archive costs no decompression', () => {
     )
   })
 
-  it('refuses an entry that declares more than 600 MB, before inflating it', async () => {
-    const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 700 * 1024 * 1024)
+  it('refuses an entry that declares more than 1 GB, before inflating it', async () => {
+    const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 1100 * 1024 * 1024)
     await expect(ifcFromZip(bomb)).rejects.toThrow(
-      'the .ifc file in the archive is larger than 600 MB — consider splitting it into several models'
+      'the .ifc file in the archive is larger than 1 GB — consider splitting it into several models'
     )
   })
 
@@ -170,10 +170,10 @@ describe('isIfczip — the archive is unzipped whichever way it came', () => {
     expect(isIfczip('podium', head(empty))).toBe(true)
     await expect(ifcFromZip(empty)).rejects.toThrow('the archive contains no .ifc file')
 
-    const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 700 * 1024 * 1024)
+    const bomb = declare(corrupt(zipSync({ 'model.ifc': strToU8(STEP) })), 1100 * 1024 * 1024)
     expect(isIfczip('podium', head(bomb))).toBe(true)
     await expect(ifcFromZip(bomb)).rejects.toThrow(
-      'the .ifc file in the archive is larger than 600 MB — consider splitting it into several models'
+      'the .ifc file in the archive is larger than 1 GB — consider splitting it into several models'
     )
   })
 

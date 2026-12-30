@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FORBIDDEN_IFC_WRITE_API } from '../../src/shared/readonly-list'
+import { readFileSync } from 'node:fs'
 import { ReadOnlyViolation, createReadOnlyIfcSource } from '../../src/worker/ifc-source'
 
 describe('read-only IFC source', () => {
@@ -30,6 +31,20 @@ describe('read-only IFC source', () => {
       expect(src.typeName(wall)).toBe('IfcWall')
       // A name no schema defines must resolve to 0, not to a plausible-looking hash.
       expect(src.typeCode('IFCDOESNOTEXIST')).toBe(0)
+    } finally {
+      src.dispose()
+    }
+  })
+
+  it('reads several lines as it reads one, with a missing one as null in its own place', async () => {
+    const src = await createReadOnlyIfcSource()
+    try {
+      const id = src.openFromBuffer(readFileSync(new URL('../fixtures/tiny.ifc', import.meta.url)))
+      const some = src.idsWithType(id, src.typeCode('IFCRELDEFINESBYPROPERTIES')).slice(0, 3)
+      for (const ids of [some, [some[0], 999_999, some[1]], [0], []]) {
+        expect(src.lines(id, ids)).toEqual(ids.map((x) => src.line(id, x)))
+      }
+      expect(src.lines(id, [some[0], 999_999])[1]).toBeNull()
     } finally {
       src.dispose()
     }

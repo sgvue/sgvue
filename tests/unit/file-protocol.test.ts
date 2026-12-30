@@ -47,7 +47,7 @@ beforeAll(async () => {
   link = join(dir, 'link.ifc')
   await writeFile(model, 'ISO-10303-21;\nEND-ISO-10303-21;\n')
   await writeFile(text, 'hello')
-  // Sparse, so a 600 MB + 1 file costs nothing to make.
+  // Sparse, so a file one byte over costs nothing to make.
   const fh = await open(big, 'w')
   await fh.truncate(MAX_FILE_BYTES + 1)
   await fh.close()
@@ -79,7 +79,7 @@ describe('admit', () => {
     expect(await admit([text])).toEqual([])
   })
 
-  it('drops a file larger than 600 MB', async () => {
+  it('drops a file larger than 1 GB', async () => {
     expect(await admit([big])).toEqual([])
   })
 
@@ -109,11 +109,11 @@ describe('admit — what it refuses, and why', () => {
     await writeFile(xml, '<ifcXML/>')
   })
 
-  it('collects a file over 600 MB with the drop zone’s own reason, and never admits it', async () => {
+  it('collects a file over 1 GB with the drop zone’s own reason, and never admits it', async () => {
     const refused: RefusedFile[] = []
     expect(await admit([big], 'any', refused)).toEqual([])
     // Its name and its reason — never its size, and never its path.
-    expect(refused).toEqual([{ name: 'huge.ifc', reason: 'larger than 600 MB — consider splitting it into several models' }])
+    expect(refused).toEqual([{ name: 'huge.ifc', reason: 'larger than 1 GB — consider splitting it into several models' }])
     expect(refused[0].reason).toBe(validate('huge.ifc', MAX_FILE_BYTES + 1))
     expect(mint(await realOf(big))).toBeNull()
   })
@@ -122,7 +122,7 @@ describe('admit — what it refuses, and why', () => {
     const dialog: RefusedFile[] = []
     await admit([big, empty, xml, text], 'any', dialog)
     expect(dialog).toEqual([
-      { name: 'huge.ifc', reason: 'larger than 600 MB — consider splitting it into several models' },
+      { name: 'huge.ifc', reason: 'larger than 1 GB — consider splitting it into several models' },
       { name: 'empty.ifc', reason: 'file is empty' },
       { name: 'plan.ifcxml', reason: 'ifcXML is not supported' },
       { name: 'notes.txt', reason: 'not an IFC file' }
@@ -136,7 +136,7 @@ describe('admit — what it refuses, and why', () => {
     const named: RefusedFile[] = []
     await admit([big, empty, xml, text, join(dir, 'gone.ifcxml')], new Set(), named)
     expect(named).toEqual([
-      { name: 'huge.ifc', reason: 'larger than 600 MB — consider splitting it into several models' },
+      { name: 'huge.ifc', reason: 'larger than 1 GB — consider splitting it into several models' },
       { name: 'empty.ifc', reason: 'file is empty' }
     ])
     // The recents list is a named route too, however trusted its network paths are.
@@ -154,7 +154,7 @@ describe('admit — what it refuses, and why', () => {
   it('answers both lists at once for the IPC channels', async () => {
     const out = await admitWithRefusals([model, big, join(dir, 'gone.ifc')], 'any')
     expect(out.files.map((f) => f.name)).toEqual(['model.ifc'])
-    expect(out.refused).toEqual([{ name: 'huge.ifc', reason: 'larger than 600 MB — consider splitting it into several models' }])
+    expect(out.refused).toEqual([{ name: 'huge.ifc', reason: 'larger than 1 GB — consider splitting it into several models' }])
   })
 
   it('still 403s a refused file at fetch time, whatever was minted before it grew', async () => {

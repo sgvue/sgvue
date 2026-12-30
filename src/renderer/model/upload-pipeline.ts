@@ -459,6 +459,11 @@ function joinIfSettled(): void {
 /** 2026-12-22 — what the designed error row says of a file that opened but is not whole. */
 const CUT_OFF = 'the file ends early — parts of the model may be missing'
 
+/** The landing page's message goes with a new load — unless the 3D view stopped, which it explains. */
+function clearBanner(): void {
+  if (getViewer()) useShell.getState().setInitErr('')
+}
+
 /**
  * One batch, however many files it took — so the camera is framed once (`boot`, `:1096`).
  * The ticked rows it came from are dropped when the batch is revealed, not before.
@@ -489,7 +494,7 @@ async function join(hold: Promise<unknown>): Promise<void> {
   }
   if (!items.length) return dropRows()
   const shell = useShell.getState()
-  shell.setInitErr('')
+  clearBanner()
   useShell.setState({ uploadNames: { ...shell.uploadNames, ...names } })
   // Whether a model was on screen before this batch — not after it: a boot commits before the
   // checks below, so reading `booted` in the catch would take a failed boot for one after boot.
@@ -518,8 +523,9 @@ async function join(hold: Promise<unknown>): Promise<void> {
       const changed = verifyHashes(session)
       if (changed && !wasBooted) return void discard(changed)
       if (changed) {
-        for (const { index } of items) {
-          if (!wasOpen.has(index.modelKey)) await fed.removeModel(index.modelKey)
+        const linked = new Set(session.files?.map((f) => f.path))
+        for (const { index, file } of items) {
+          if (file && linked.has(file.path) && !wasOpen.has(index.modelKey)) await fed.removeModel(index.modelKey)
         }
         return addError('Shared link', changed)
       }
@@ -587,6 +593,9 @@ function fail(id: string, err: unknown): void {
   if (!useShell.getState().booted) {
     useShell.getState().setInitErr('Could not open that model — ' + message + '.')
   }
+  // A link none of whose files is left must not hand its view to the next file the user opens.
+  const own = pendingSession?.files ?? []
+  if (![...claims.values()].some((c) => own.some((f) => f.path === c.path))) pendingSession = null
   joinIfSettled()
 }
 
@@ -608,7 +617,8 @@ function freshStart(forProject = false): void {
   disposeUploads()
   fed.resetUnshown()
   if (demo) forgetDemoView()
-  useShell.setState({ uploads: [], initErr: '' })
+  useShell.setState({ uploads: [] })
+  clearBanner()
 }
 
 /**
@@ -714,7 +724,7 @@ export async function inOpenDialog<T>(ask: () => Promise<T>): Promise<T> {
 /**
  * The designed `upload` control and the drop zone, behind Electron's native Open dialog.
  *
- * 2026-10-09 — a file main refused (larger than 600 MB, empty, not an IFC file, ifcXML) comes
+ * 2026-10-09 — a file main refused (larger than 1 GB, empty, not an IFC file, ifcXML) comes
  * back with its reason and gets the designed error row, exactly as a drop of it does; it used to
  * be dropped by main and the dialog closed on nothing at all.
  */
@@ -802,7 +812,7 @@ async function dropProject(files: readonly File[], plan: ProjectDrop): Promise<v
  * Resolves `false` when main admitted none of them — the banner says so on the landing page,
  * and after boot, where that banner is not on screen, the caller can (2026-10-02).
  *
- * 2026-10-09 — a file main refused for a reason the drop zone gives (it has grown past 600 MB,
+ * 2026-10-09 — a file main refused for a reason the drop zone gives (it has grown past 1 GB,
  * say) gets the designed error row with that reason, as a drop does, rather than the banner's
  * "no longer where it was"; it counts as answered, so this resolves `true`.
  */
@@ -840,7 +850,8 @@ export function startOver(): void {
   disposeUploads()
   fed.resetUnshown()
   forgetDemoView()
-  useShell.setState({ uploads: [], initErr: '' })
+  useShell.setState({ uploads: [] })
+  clearBanner()
 }
 
 /**

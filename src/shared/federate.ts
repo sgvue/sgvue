@@ -37,9 +37,9 @@ import type {
  * that reads a slot back out of an id (`Math.floor(id / stride)`) named the wrong model for 57 %
  * of a 150 MB file's elements.
  *
- * A thousand million holds every express id the 600 MB cap can admit many times over: the 610 MB
- * test file has 9.4 million lines, and 600 MB of the shortest entity there is
- * (`#12345678=IFCVERTEX();`, 22 bytes) would number under 29 million. A model with an id at or
+ * A thousand million holds every express id the 1 GB cap can admit many times over: the 1 GB
+ * test file has 17 million lines, and 1 GB of the shortest entity there is
+ * (`#12345678=IFCVERTEX();`, 22 bytes) would number under 49 million. A model with an id at or
  * above it — a file numbered from a high start, or with huge gaps — is refused at load, never
  * numbered into its neighbour (`localIdRefusal`).
  *

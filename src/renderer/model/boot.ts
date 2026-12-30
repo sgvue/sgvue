@@ -32,7 +32,7 @@ export async function openLink(url: string): Promise<void> {
 export async function openPayload(payload: SessionPayload): Promise<void> {
   const probe = await probeFiles(payload)
   if (!probe.ok) {
-    // 2026-10-09 — a file main refused (over 600 MB now, say) gets the drop zone's own row; the
+    // 2026-10-09 — a file main refused (over 1 GB now, say) gets the drop zone's own row; the
     // banner, set after it (`begin` clears the banner), names only files that really moved.
     await showRefused(probe.refused)
     if (probe.message) useShell.getState().setInitErr(probe.message)
@@ -63,6 +63,9 @@ export function installBoot(): () => void {
     typeof location === 'undefined' ? '' : location.hash
   )
   const fromHash = inHash ? payloadFromCode(inHash[1]) : null
+  // Read once: a reload must not open the link again over what the user opened since, nor bring
+  // back the models that crashed the page.
+  if (inHash) history.replaceState(null, '', location.pathname + location.search)
 
   // The sample library, backed by the recents list (fidelity contract, allowed deviations).
   // Empty until the user has opened something, which is the design's own `hasSamples: false`.

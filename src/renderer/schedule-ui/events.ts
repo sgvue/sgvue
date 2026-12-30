@@ -991,8 +991,12 @@ function wireCalculated(root: HTMLElement) {
   onClick(root, '[data-act="calc-add-percent"]', () => updateDef((def) => act.addCalculated(def, 'percentage')));
 
   // A column pointing at a deleted calculation would render blank forever, so it goes too.
+  // Columns and filter rules go with it, so what names either by position is let go first.
   onClick(root, '[data-act="calc-remove"]', (el) => {
     state.litBy = null;
+    state.removedBy = null;
+    state.selectedCols = [];
+    state.selectedColumn = null;
     updateDef((def) => act.removeCalculated(def, byId(el)));
   });
   liveText(root, '[data-act="calc-name"]', (def, v, el) =>

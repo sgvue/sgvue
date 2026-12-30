@@ -1504,9 +1504,16 @@ Anything not on this list is a defect.
   *(2026-12-30: the main window's; a crashed Schedules or Ask Vee window closes, and its button
   opens a new one)*. A storey whose file states no `Elevation` prints the em dash in STOREYS, on its level tag and in the
   Spatial-structure card. A property value under 0.1 keeps three significant digits. Deleting a
-  calculated value in the Schedules window also removes the filters and sort levels on it.
+  calculated value in the Schedules window also removes the filters and sort levels on it. *(Amended
+  2026-12-30: a value under one billionth prints `0`, being what arithmetic leaves of a zero; the
+  graphics message also says to save an open project, which now works; and an Apply that would leave
+  nothing visible, or whose models have gone, is refused in the chat's own error line.)*
+- **2026-12-30 — a file may be up to 1 GB, where the design stops at 600 MB.** The owner: *"Push to
+  speed up loading speed and increases supporting file size, without breaking anything."* The refusal
+  reads `larger than 1 GB — consider splitting it into several models`, one string on every route
+  (`TOO_LARGE`, `shared/upload.ts`), shorter than before, so nothing in the row or the banner moves.
 
 The three 2026-09-20 entries above are recorded in full — the arithmetic, the measurements and
 what each cost in parity — in `docs/DECISIONS.md`, and so are 2026-09-21's, 2026-09-24's,
 2026-09-25's (all three), 2026-09-28's, 2026-10-01's, 2026-10-02's, 2026-10-08's, 2026-10-09's,
-2026-11-07's, 2026-11-12's, 2026-11-15's, 2026-11-23's, 2026-11-24's and 2026-12-22's.
+2026-11-07's, 2026-11-12's, 2026-11-15's, 2026-11-23's, 2026-11-24's, 2026-12-22's and 2026-12-30's.

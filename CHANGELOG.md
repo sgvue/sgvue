@@ -8,8 +8,32 @@ https://github.com/sgvue/releases/releases; from 1.2.0 the full notes of each ve
 
 ## [Unreleased]
 
+### Added
+
+- **IFC files up to 1 GB open.** The limit was 600 MB. Allow 32 GB of memory for a file that size.
+
+### Changed
+
+- **Models open faster**, by about a tenth, looking and reading exactly as before.
+
 ### Fixed
 
+- **Save Project works after a graphics-driver reset.** It used to write nothing and say nothing. A
+  reset while a model is opening no longer leaves an empty view with no message.
+- **Applying a request Vee was holding** no longer blanks the view, hides elements of a model opened
+  since, or brings back a storey or model you hid in the meantime.
+- **Schedules:** levels stay in height order inside each building; a formula such as
+  `if(n > 0 && area / n > 5, …)` works again where `n` is 0; a saved filter on a field this version
+  does not know is kept instead of dropped; deleting a calculated value clears the preview and the
+  column marks.
+- **A reload no longer opens the launch link's models again.** A link whose file cannot be read no
+  longer changes the view when the next file is added, and a refused link leaves files you added
+  yourself alone.
+- **Ask Vee** connects behind a company network that inspects HTTPS, and goes on when a long
+  conversation fills up.
+- **On a Mac short of memory because of other apps**, SGVue no longer stops again after each reload.
+- **A storey with no elevation in the file** takes its right place when the site has a height of its
+  own, and what arithmetic leaves of a zero reads `0`.
 - **A crashed Schedules or Ask Vee window no longer stays open and blank:** it closes, and its
   button opens a new one.
 

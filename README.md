@@ -72,9 +72,9 @@ product site is **https://sgvue.github.io/**. Help › Check for updates… open
 | | |
 |---|---|
 | **System** | Windows 10 or 11, 64-bit · macOS 13 or later, Apple silicon or Intel |
-| **Memory** | About 8 GB for IFC files up to about 100 MB, 16 GB up to about 300 MB, and 32 GB for larger files up to 600 MB; with several models open, add their sizes together (measured on one PC) |
+| **Memory** | About 8 GB for IFC files up to about 100 MB, 16 GB up to about 300 MB, and 32 GB for larger files up to 1 GB; with several models open, add their sizes together (measured on one PC, up to 590 MB) |
 | **Graphics** | Any graphics card with WebGL2. On a Windows PC with an NVIDIA card, SGVue uses it |
-| **Files** | `.ifc` or `.ifczip`, built for typical files of 50–200 MB; a single file over 600 MB is not opened |
+| **Files** | `.ifc` or `.ifczip`, built for typical files of 50–200 MB; a single file over 1 GB is not opened |
 | **Disk (Windows)** | About 110 MB to download and 390 MB installed |
 | **Internet** | Not needed to view models — only for the update check and for Ask Vee |
 

@@ -109,6 +109,7 @@ import { listSaved } from '../schedule-ui/schedules'
 import { modelLabel, rowSwatch } from '../state/selectors/models'
 import { viewpointHidden } from '../state/selectors/views'
 import { getViewer, useShell, type ShellState } from '../state/shell'
+import type { Viewer } from '../viewer/viewer-core'
 import { api } from '../api'
 import { afterPaint, federation as fed } from './federation-store'
 import { onProjectSchedules, openSchedule, projectSchedules, setProjectSchedules } from './schedule-link'
@@ -645,9 +646,13 @@ function liveSchedules(): { schedules: ProjectSavedSchedule[]; openSchedule: Sch
   return { schedules: listSaved(), openSchedule: openSchedule()?.def ?? null }
 }
 
+/** The camera, or the last one read: a stopped 3D view has none, and its project is still saved. */
+let lastCam: ReturnType<Viewer['getCamera']> | null = null
+const camera = (): typeof lastCam => (lastCam = getViewer()?.getCamera() ?? lastCam)
+
 const liveInputs = (): SnapshotInputs => ({
   state: useShell.getState(),
-  cam: getViewer()?.getCamera() ?? null,
+  cam: camera(),
   files: fed.projectFiles(),
   ...liveSchedules(),
   ids: new Map([...project.bound].map(([id, key]) => [key, id]))
@@ -658,7 +663,7 @@ let lastRefs: unknown[] = []
 let lastKey = ''
 function liveKey(force = false): string {
   const s = useShell.getState()
-  const cam = getViewer()?.getCamera() ?? null
+  const cam = camera()
   const refs: unknown[] = [
     s.hidden, s.storeyVis, s.modelVis, s.active, s.modelColors, s.nativeMats, s.treeMode, s.grids,
     s.levels, s.shadows, s.snap, s.dims, s.sections, s.stack, s.view, s.units, s.groundGrid,
@@ -704,7 +709,8 @@ export function snapshotFor(n: number): ProjectSnapshot {
   try {
     const s = useShell.getState()
     if (project.loading) return nothing('loading')
-    if (!s.booted) return nothing('no-models')
+    // Not `booted`: a stopped 3D view clears that, with the project still here to be saved.
+    if (!s.federation.models.length) return nothing('no-models')
     const inputs = liveInputs()
     // A project names files: the demo building has none.
     if (!inputs.files.length) return nothing('no-files')

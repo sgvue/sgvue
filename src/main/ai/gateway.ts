@@ -21,6 +21,7 @@
  * failure — never a dropped one); `pause_turn` pushes the content and continues; `refusal`
  * reads `stop_details`; `max_tokens` says it was cut off.
  */
+import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import type { Anthropic } from '@anthropic-ai/sdk'
 import type { AiErrorKind, AiEvent } from '../../shared/ipc-contract'
 import { apiTools, toolByName, toolTimeoutMs } from '../../shared/tool-schemas'
@@ -78,8 +79,25 @@ export interface AiClient {
   stream(request: StreamingParams): StreamHandle
 }
 
+/**
+ * A company network that inspects HTTPS signs with a root of its own, which IT puts in the
+ * system's store. Node reads only its bundled list, and the shipped app ignores
+ * `NODE_EXTRA_CA_CERTS` (the fuses in `electron-builder.yml`), so the store is added here.
+ */
+let systemCertsAdded = false
+function trustSystemCerts(): void {
+  if (systemCertsAdded) return
+  systemCertsAdded = true
+  try {
+    setDefaultCACertificates([...new Set([...getCACertificates('default'), ...getCACertificates('system')])])
+  } catch (err) {
+    console.error('[sgvue] the system certificates could not be read —', err)
+  }
+}
+
 /** Wrap the real SDK. The only place `@anthropic-ai/sdk` is constructed. */
 export async function anthropicClient(apiKey: string): Promise<AiClient> {
+  trustSystemCerts()
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
   const client = new Anthropic({
     apiKey,
@@ -537,11 +555,23 @@ export class AiGateway {
           })
         }
 
+        // Out of context: the recovery the same overflow gets as a refusal above, while there is
+        // an older turn to drop. Without it every later question stops on the same history.
+        const full = message.stop_reason === 'model_context_window_exceeded'
+        if (full && !droppedOldestOnce && baseLength > 0) {
+          droppedOldestOnce = true
+          trimOldest(request)
+          this.snapshot(turn.turnId, request)
+          continue
+        }
+
         // Out of output, or out of context: either way it was cut mid-answer, perhaps mid-tool-call.
-        if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded') {
+        if (message.stop_reason === 'max_tokens' || full) {
           return this.finishError(turn.turnId, baseLength, {
             kind: 'max_tokens',
-            message: 'The reply was cut off before it finished. Ask for less at a time.'
+            message: full
+              ? 'The conversation is too long to answer. Start a new conversation.'
+              : 'The reply was cut off before it finished. Ask for less at a time.'
           })
         }
 

@@ -123,7 +123,7 @@ export const payloadFromCode = (code: string): SessionPayload | null => decodeSt
  * before the progress rows appear. It is checked where it is free — the parse hashes the file
  * it reads anyway — and `verifyHashes` below compares afterwards.
  *
- * 2026-10-09 — a file main **refused** for a reason the drop zone gives (it is over 600 MB now,
+ * 2026-10-09 — a file main **refused** for a reason the drop zone gives (it is over 1 GB now,
  * say) is there, so it is not called moved: it comes back in `refused`, for the designed error
  * row with that reason (`upload-pipeline.ts`, `showRefused`), and the session does not open —
  * as it does not with a file missing. `message` then names only the files that really moved.

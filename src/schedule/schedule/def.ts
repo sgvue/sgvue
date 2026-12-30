@@ -237,7 +237,8 @@ export function emptySchedule(name = 'New Schedule', entity: string[] = []): Sch
 /** Default column heading when the user hasn't overridden it. */
 export function defaultHeading(f: FieldRef, def?: ScheduleDef): string {
   switch (f.kind) {
-    case 'core': return CORE_LABELS[f.key];
+    // A filter can name a field this build does not have (`cleanFilterField`).
+    case 'core': return CORE_LABELS[f.key] ?? f.key;
     case 'prop': return f.prop;
     case 'formula': return def?.calculated?.find((c) => c.id === f.id)?.name ?? 'Calculated';
   }
@@ -344,6 +345,15 @@ function cleanField(v: unknown): FieldRef | null {
   }
   if (kind === 'formula' && typeof (v as { id?: unknown }).id !== 'string') return null;
   return v as FieldRef;
+}
+
+/**
+ * A filter on a core field this build does not have is kept: it matches nothing and says which
+ * field it wants. Dropped, the schedule would show and export every row as if it were complete.
+ */
+function cleanFilterField(v: unknown): boolean {
+  const f = v as { kind?: unknown; key?: unknown } | null | undefined;
+  return cleanField(v) !== null || (f?.kind === 'core' && typeof f.key === 'string' && f.key !== '');
 }
 
 function cleanColumn(v: unknown): Column | null {
@@ -483,7 +493,7 @@ export function parseScheduleDef(input: unknown): ScheduleDef {
       ? (o.calculated as unknown[]).map(cleanCalculated).filter((c): c is Calculated => c !== null)
       : undefined,
     filters: Array.isArray(o.filters)
-      ? (o.filters as FilterRule[]).filter((f) => cleanField(f?.field) && isOp(f.op)).slice(0, MAX_FILTERS).map(cleanRange) : [],
+      ? (o.filters as FilterRule[]).filter((f) => cleanFilterField(f?.field) && isOp(f.op)).slice(0, MAX_FILTERS).map(cleanRange) : [],
     filterLogic: o.filterLogic === 'or' ? 'or' : 'and',
     sort: Array.isArray(o.sort)
       ? (o.sort as SortLevel[]).filter((s) => cleanField(s?.field)).slice(0, MAX_SORT_LEVELS) : [],
